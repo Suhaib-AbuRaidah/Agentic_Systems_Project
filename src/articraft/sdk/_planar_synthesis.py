@@ -662,11 +662,22 @@ class PlanarModel:
                 )
 
             delta = (geom_xy(a, va) - geom_xy(b, vb)) / L
-            dist2 = ca.dot(delta, delta)
+            dist2 = ca.DM(0) if tuple(a) == tuple(b) else ca.dot(delta, delta)
+            lo = float(gc.get("min", 0))
+            hi = float(gc.get("max", math.inf))
+            if dist2.is_constant():
+                # Opti only accepts constraints involving decision variables.
+                distance = L * math.sqrt(float(ca.evalf(dist2)))
+                if not math.isclose(distance, min(max(distance, lo), hi), rel_tol=1e-12):
+                    raise SpecificationError(
+                        f"Fixed distance on {bid} between {a[0]} {a[1]!r} and "
+                        f"{b[0]} {b[1]!r} is {distance:g}, outside [{lo:g}, {hi:g}]"
+                    )
+                continue
             if "min" in gc:
-                opti.subject_to(dist2 >= (float(gc["min"]) / L) ** 2)
+                opti.subject_to(dist2 >= (lo / L) ** 2)
             if "max" in gc:
-                opti.subject_to(dist2 <= (float(gc["max"]) / L) ** 2)
+                opti.subject_to(dist2 <= (hi / L) ** 2)
         for k in range(K):
             for j in self.joints.values():
                 pa, aa, pb, ab = self.endpoints(j, Q, k, design, symbolic=True)

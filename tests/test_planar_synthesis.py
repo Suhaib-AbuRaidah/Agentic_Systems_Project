@@ -7,7 +7,12 @@ import pytest
 from harness import WarmEnvironment, run
 
 from articraft.agent.tools import ToolContext, get
-from articraft.sdk._planar_synthesis import fourbar_example, slidercrank_example
+from articraft.sdk._planar_synthesis import (
+    PlanarModel,
+    SpecificationError,
+    fourbar_example,
+    slidercrank_example,
+)
 from articraft.viewer import load_viewer_run
 
 MAIN = """
@@ -62,6 +67,21 @@ def task_spec(driver_only: bool) -> dict:
     return spec
 
 
+def test_planar_rejects_incompatible_fixed_distance() -> None:
+    spec = fourbar_example(samples=7)
+    spec["geometry_constraints"] = [
+        {
+            "type": "distance",
+            "body": "ground",
+            "a": ["frame", "A"],
+            "b": ["frame", "D"],
+            "max": 110,
+        }
+    ]
+    with pytest.raises(SpecificationError, match=r"Fixed distance on ground .* is 120, outside"):
+        PlanarModel(spec).solve()
+
+
 @pytest.mark.parametrize("driver_only", [False, True])
 def test_planar_tool_and_compiler_verify_saved_linkage(tmp_path: Path, driver_only: bool):
     env = WarmEnvironment(output_dir=tmp_path)
@@ -97,15 +117,25 @@ def test_planar_tool_and_compiler_verify_saved_linkage(tmp_path: Path, driver_on
     assert "planar loop motion" in result["test_report"]["checks"]
     viewer = load_viewer_run(run_dir)
     version = Path(result["usdz"]).stem
-    frames = json.loads(viewer.trajectories[version].read_text())["body_frames"]
+    playback = json.loads(viewer.trajectories[version].read_text())
+    frames = playback["body_frames"]
     assert len(frames) == 19
     follower = "slider" if driver_only else "coupler"
     assert frames[0]["bodies"][follower]["pos"] != frames[-1]["bodies"][follower]["pos"]
 
     if not driver_only:
+        assert playback["base_body"] == "ground"
+        assert playback["tcp"]["body"] == "coupler"
+        assert [point[:2] for point in playback["target_positions_m"]] == spec["targets"][0][
+            "positions"
+        ]
+        assert len(playback["achieved_positions_m"]) == len(frames)
+        assert playback["achieved_positions_m"][0][2] == pytest.approx(0.012)
         main.write_text(main.read_text().replace(targets, targets.replace(repr(x), repr(x + 0.03))))
         rejected = env.compile_path(run_dir)
         assert rejected["status"] == "error"
         assert "planar waypoint position" in str(rejected["test_report"])
+    else:
+        assert "target_positions_m" not in playback
     task.write_text(task.read_text() + "\n")
     assert "Planar task changed" in env.compile_path(run_dir)["error"]

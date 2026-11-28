@@ -7,6 +7,7 @@ from articraft.agent.tools.compile import TOOL as compile_tool
 from articraft.agent.tools.edit import TOOL as edit_tool
 from articraft.agent.tools.exec_command import TOOL as exec_command_tool
 from articraft.agent.tools.read import TOOL as read_tool
+from articraft.agent.tools.synthesize_cam_mechanism import TOOL as synthesize_cam_tool
 from articraft.agent.tools.synthesize_planar_mechanism import TOOL as synthesize_planar_tool
 from articraft.agent.tools.synthesize_trajectory import TOOL as synthesize_trajectory_tool
 from articraft.agent.tools.view_image import TOOL as view_image_tool
@@ -25,6 +26,7 @@ TOOLS: dict[str, Tool[Any]] = {
         compile_tool,
         synthesize_trajectory_tool,
         synthesize_planar_tool,
+        synthesize_cam_tool,
     )
 }
 
@@ -48,6 +50,7 @@ def get(
         "compile",
         "synthesize_trajectory",
         "synthesize_planar_mechanism",
+        "synthesize_cam_mechanism",
     ],
 ) -> Tool[dict[str, Any]]: ...
 

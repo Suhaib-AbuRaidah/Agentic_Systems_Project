@@ -117,7 +117,8 @@
         if(!response.ok)throw new Error(response.statusText);
         const data=await response.json();
         if(loadId!==serial)return;
-        if(Array.isArray(data.body_frames)){state.endEffectorTrajectory=data;return;}
+        state.endEffectorTrajectory=data;
+        if(!data.target_positions_m?.length)return;
         const base=state.parts.get(data.base_body);
         if(!base)throw new Error(`Missing trajectory base ${data.base_body}`);
         const group=new THREE.Group();group.name="end_effector_trajectory";
@@ -138,7 +139,6 @@
         // The saved coordinates are base-relative. Keep the overlay on that body,
         // including when the model is translated, rotated, or played in simulation.
         base.node.add(group);group.visible=state.showTrajectory;state.trajectoryGroup=group;
-        state.endEffectorTrajectory=data;
         if(data.tcp)attachTCPMarker(data.tcp);
         document.querySelector("#trajectory-orientation").hidden=!rotations?.length;
       }catch(error){console.warn("Could not load saved end-effector trajectory",error);}

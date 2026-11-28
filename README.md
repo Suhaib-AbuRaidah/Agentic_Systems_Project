@@ -110,6 +110,12 @@ prescribed joint motion. The agent can fit dimensions while preserving the loop
 and verify the saved motion on the rebuilt model. See the
 [planar synthesis reference](src/articraft/sdk/docs/common/43_planar_synthesis.md).
 
+## Synthesize a disc cam
+
+For a rotating disc cam with specified follower motion, the agent fits the
+joint geometry, generates a cam profile, and builds from the saved result.
+See the [cam synthesis reference](src/articraft/sdk/docs/common/44_cam_synthesis.md).
+
 ## Select a model provider
 
 OpenAI is the default provider. You can also use Anthropic, Gemini, OpenRouter, or direct DeepSeek.

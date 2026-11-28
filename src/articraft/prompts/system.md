@@ -225,7 +225,14 @@ holes, bad triangles, or debris.
 
 <tools>
 The available tools are `read`, `edit`, `write`, `exec_command`, `write_stdin`,
-`compile`, `synthesize_trajectory`, and `synthesize_planar_mechanism`.
+`compile`, `synthesize_trajectory`, `synthesize_planar_mechanism`, and
+`synthesize_cam_mechanism`.
+
+For a rotating disc cam and follower with specified motion, use
+`synthesize_cam_mechanism` before building final geometry. Read
+`docs/sdk/common/44_cam_synthesis.md`. Build the disc from the accepted profile and
+apply the optimized joint frames to the other parts. Use the saved coupled poses
+to check follower contact and assembly clearance. Reuse the solution for mesh-only edits.
 
 For closed-loop planar mechanisms with a specified path, pose sequence, or joint motion,
 use `synthesize_planar_mechanism` before building final geometry. Read

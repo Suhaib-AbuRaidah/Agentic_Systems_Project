@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from harness import WarmEnvironment, run
+
+from articraft.agent.tools import ToolContext, get
+from articraft.sdk.cam import build_cam_solid
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "cam_example_input.json"
+
+MAIN = """
+import json
+from itertools import islice
+from pathlib import Path
+
+from build123d import Align, Box, Cylinder, Pos
+
+from articraft.sdk import RigidBodyAssembly, TestContext
+from articraft.sdk.cam import build_cam_solid
+from articraft.sdk.planar import apply_planar_joints, planar_motion_states
+
+result = json.loads(Path({result_path!r}).read_text())
+object_model = RigidBodyAssembly("disc_cam")
+ground = object_model.rigid_body("ground")
+rotor = object_model.rigid_body("rotor")
+follower = object_model.rigid_body("motion_link")
+ground.add(Pos(Z=-0.01) * Box(0.15, 0.15, 0.006), name="plate")
+rotor.add(build_cam_solid(result), name="disc")
+footprint = result["mechanism"]["cam"]["contacts"][0]["footprint"]
+follower.add(Cylinder(footprint["radius"] / 1000, 0.009,
+                      align=(Align.CENTER, Align.CENTER, Align.MIN)), name="roller")
+apply_planar_joints(object_model, result)
+cam_targets = [follower.at((0, 0, 0))]
+
+
+def run_tests():
+    ctx = TestContext(object_model)
+    for state in islice(planar_motion_states(object_model, result), 0, None, 64):
+        with ctx.state(state):
+            ctx.expect_contact("rotor", "motion_link", contact_tol=0.00035)
+    return ctx.report()
+"""
+
+
+def test_cam_tool_builds_and_compiles_saved_motion(tmp_path: Path) -> None:
+    env = WarmEnvironment(output_dir=tmp_path)
+    run_dir = env.create_run("cam")
+    workspace = run_dir / "workspace"
+    task = workspace / "cam_task.json"
+    spec = json.loads(EXAMPLE.read_text())
+    spec["bodies"][1]["frames"]["rim_reference"] = [10, 0, 0]
+    spec["geometry_constraints"] = [
+        {
+            "type": "distance",
+            "body": "rotor",
+            "a": ["frame", "shaft"],
+            "b": ["frame", "rim_reference"],
+            "min": 10,
+            "max": 10,
+        }
+    ]
+    task.write_text(json.dumps(spec))
+    context = ToolContext(env, run_dir, workspace)
+    feedback = run(get("synthesize_cam_mechanism").run(context, {"task_path": task.name}))
+
+    assert feedback["status"] == "success", feedback
+    assert feedback["validation"]["cam_contact_pass"]
+    assert feedback["design_changes"][0]["optimized"] == pytest.approx(0, abs=0.001)
+    report = json.loads((workspace / feedback["result_path"]).read_text())
+    geometry = report["cam_geometry"]
+    assert len(geometry["profile_xy_local"]) == 720
+    thickness = build_cam_solid(report).bounding_box().size.Z
+    assert thickness == pytest.approx(0.009, abs=1e-6)
+    assert report["motion"]["intermediate"]
+
+    (workspace / "main.py").write_text(MAIN.format(result_path=feedback["result_path"]))
+    compiled = env.compile_path(run_dir)
+    assert compiled["status"] == "success", compiled.get("error") or compiled.get("test_report")
+    assert "cam motion" in compiled["test_report"]["checks"]
+    version = Path(compiled["usdz"]).stem
+    playback = json.loads((run_dir / "result" / "trajectories" / f"{version}.json").read_text())
+    assert playback["target_positions_m"][0][:2] == pytest.approx([0, 0.065])
+    displacements = [frame["bodies"]["motion_link"]["pos"][1] for frame in playback["body_frames"]]
+    assert max(displacements) - min(displacements) == pytest.approx(0.012, abs=0.0002)
+
+    task.write_text(task.read_text() + "\n")
+    stale = env.compile_path(run_dir)
+    assert stale["status"] == "error"
+    assert "Cam task changed since synthesis" in stale["error"]
+
+
+def test_cam_tool_returns_contact_diagnostics_for_infeasible_profile(tmp_path: Path) -> None:
+    env = WarmEnvironment(output_dir=tmp_path)
+    run_dir = env.create_run("cam")
+    workspace = run_dir / "workspace"
+    spec = json.loads(EXAMPLE.read_text())
+    spec["cam"]["profile"]["max_radius"] = 30
+    task = workspace / "cam_task.json"
+    task.write_text(json.dumps(spec))
+    feedback = run(
+        get("synthesize_cam_mechanism").run(
+            ToolContext(env, run_dir, workspace), {"task_path": task.name}
+        )
+    )
+
+    assert feedback["status"] == "needs_revision", feedback
+    assert not feedback["validation"]["cam_contact_pass"]
+    assert feedback["validation"]["max_contact_gap_length_units"] > 20
+    report = json.loads((workspace / feedback["result_path"]).read_text())
+    with pytest.raises(ValueError, match="successful cam synthesis"):
+        build_cam_solid(report)

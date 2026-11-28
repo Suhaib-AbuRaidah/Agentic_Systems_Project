@@ -204,7 +204,8 @@ def _compile_workspace(
                 authored_report = _run_required_tests(globals_dict)
             request_path = workspace.parent / "trajectory_request.json"
             request = json.loads(request_path.read_text()) if request_path.is_file() else None
-            is_planar = request is not None and request.get("kind") == "planar"
+            kind = request.get("kind") if request is not None else None
+            is_planar = kind in {"planar", "cam"}
             baseline_report = _run_baseline_tests(
                 object_model,
                 authored_report,
@@ -213,11 +214,10 @@ def _compile_workspace(
                 sweep_articulation=not is_planar,
             )
             if request is not None:
-                phase = (
-                    "verifying rebuilt planar linkage"
-                    if is_planar
-                    else "verifying rebuilt end-effector trajectory"
-                )
+                phase = {
+                    "cam": "verifying rebuilt cam mechanism",
+                    "planar": "verifying rebuilt planar linkage",
+                }.get(kind, "verifying rebuilt end-effector trajectory")
                 with tracker.phase(phase):
                     task_path = (workspace / request["task"]).resolve()
                     output_path = (workspace / request["output"]).resolve()
@@ -231,8 +231,9 @@ def _compile_workspace(
                             trajectory_ctx,
                             task_path,
                             output_path / "result.json",
-                            globals_dict.get("planar_targets", ()),
+                            globals_dict.get(f"{kind}_targets", ()),
                             preview_path=trajectory_preview,
+                            cam=kind == "cam",
                         )
                     else:
                         from articraft.sdk.trajectory import verify_trajectory

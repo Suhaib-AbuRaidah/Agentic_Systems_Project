@@ -1,0 +1,745 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Planar disc cam synthesis",
+  "description": "One inverse-designed, star-shaped disc cam contacting one or more rigid circular, polygonal, or capsule-shaped partners on any planar joint graph. Joint frames and body poses use radians and local XY coordinates. The graph is solved first, then a radial swept-envelope cam is derived and validated. See --help for limitations. No gears, groove cams, 3D contacts or dynamics.",
+  "type": "object",
+  "required": [
+    "bodies",
+    "joints",
+    "targets",
+    "cam"
+  ],
+  "properties": {
+    "units": {
+      "enum": ["m", "mm"],
+      "default": "mm",
+      "description": "Use consistent lengths throughout the task and radians for angles."
+    },
+    "bodies": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "frames"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ground": {
+            "type": "boolean"
+          },
+          "pose": {
+            "$ref": "#/$defs/pose"
+          },
+          "frames": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/pose"
+                },
+                {
+                  "$ref": "#/$defs/frame"
+                }
+              ]
+            }
+          },
+          "points": {
+            "type": "object",
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/point2"
+                },
+                {
+                  "$ref": "#/$defs/point"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "joints": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "a",
+          "b"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "revolute",
+              "prismatic",
+              "fixed"
+            ]
+          },
+          "a": {
+            "$ref": "#/$defs/ref"
+          },
+          "b": {
+            "$ref": "#/$defs/ref"
+          },
+          "limits": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      }
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "point": {
+            "type": "string"
+          },
+          "frame": {
+            "type": "string"
+          },
+          "positions": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "$ref": "#/$defs/point2"
+            }
+          },
+          "orientations": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "number"
+            }
+          },
+          "position_weight": {
+            "type": "number",
+            "minimum": 0
+          },
+          "orientation_weight": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "positions",
+              "point"
+            ]
+          },
+          {
+            "required": [
+              "positions",
+              "frame"
+            ]
+          },
+          {
+            "required": [
+              "orientations"
+            ]
+          }
+        ]
+      }
+    },
+    "geometry_constraints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type",
+          "body",
+          "a",
+          "b"
+        ],
+        "properties": {
+          "type": {
+            "const": "distance"
+          },
+          "body": {
+            "type": "string"
+          },
+          "a": {
+            "$ref": "#/$defs/feature_ref"
+          },
+          "b": {
+            "$ref": "#/$defs/feature_ref"
+          },
+          "min": {
+            "type": "number",
+            "minimum": 0
+          },
+          "max": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "min"
+            ]
+          },
+          {
+            "required": [
+              "max"
+            ]
+          }
+        ]
+      }
+    },
+    "drivers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "joint"
+        ],
+        "properties": {
+          "joint": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "monotonic": {
+            "enum": [
+              "increasing",
+              "decreasing"
+            ]
+          }
+        }
+      }
+    },
+    "design": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "auto",
+            "explicit"
+          ]
+        },
+        "max_shift_fraction": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_axis_rotation": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "max_iter": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "regularization": {
+          "type": "number",
+          "minimum": 0
+        },
+        "smoothness": {
+          "type": "number",
+          "minimum": 0
+        },
+        "verify_substeps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "closure_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "driver_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "trajectory_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "orientation_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "continuation_jump_threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "nlp_tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_step_angle_radians": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_step_translation_fraction": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "print_level": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "cam": {
+      "type": "object",
+      "required": [
+        "body",
+        "profile"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "contact"
+          ]
+        },
+        {
+          "required": [
+            "contacts"
+          ]
+        }
+      ],
+      "properties": {
+        "body": {
+          "type": "string",
+          "description": "The single rotating cam body id, not ground."
+        },
+        "center": {
+          "$ref": "#/$defs/point2",
+          "description": "Center of star-shaped cam radial parameterization in cam BODY-LOCAL XY."
+        },
+        "thickness": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Extruded CAD thickness in local +Z."
+        },
+        "bore_radius": {
+          "type": "number",
+          "minimum": 0
+        },
+        "contact": {
+          "type": "object",
+          "required": [
+            "body",
+            "footprint"
+          ],
+          "properties": {
+            "body": {
+              "type": "string",
+              "description": "Any different body id contacting cam, e.g. slider, rocker, coupler."
+            },
+            "footprint": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "radius"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "circle"
+                    },
+                    "center": {
+                      "$ref": "#/$defs/point2"
+                    },
+                    "radius": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "vertices"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "polygon"
+                    },
+                    "vertices": {
+                      "type": "array",
+                      "minItems": 3,
+                      "items": {
+                        "$ref": "#/$defs/point2"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "a",
+                    "b",
+                    "radius"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "capsule"
+                    },
+                    "a": {
+                      "$ref": "#/$defs/point2"
+                    },
+                    "b": {
+                      "$ref": "#/$defs/point2"
+                    },
+                    "radius": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "contacts": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/cam_contact"
+          }
+        },
+        "profile": {
+          "type": "object",
+          "required": [
+            "min_radius",
+            "max_radius"
+          ],
+          "properties": {
+            "min_radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "angular_samples": {
+              "type": "integer",
+              "minimum": 180,
+              "maximum": 8192
+            },
+            "motion_substeps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32
+            },
+            "smoothing_sigma_bins": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "numerical_inset": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Radial inset to prevent polygon-edge contact penetration; default resolution-scaled."
+            },
+            "contact_tolerance": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "penetration_tolerance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "max_pressure_angle_deg": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 90
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "pose": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "point2": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "feature_ref": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "enum": [
+            "frame",
+            "point"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "ref": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "bounds": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "y": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "theta": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "frame": {
+      "type": "object",
+      "required": [
+        "pose"
+      ],
+      "properties": {
+        "pose": {
+          "$ref": "#/$defs/pose"
+        },
+        "free": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "x",
+              "y",
+              "theta"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "bounds": {
+          "$ref": "#/$defs/bounds"
+        }
+      }
+    },
+    "point": {
+      "type": "object",
+      "required": [
+        "xy"
+      ],
+      "properties": {
+        "xy": {
+          "$ref": "#/$defs/point2"
+        },
+        "free": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "x",
+              "y"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "bounds": {
+          "$ref": "#/$defs/bounds"
+        }
+      }
+    },
+    "cam_contact": {
+      "type": "object",
+      "required": [
+        "body",
+        "footprint"
+      ],
+      "properties": {
+        "body": {
+          "type": "string",
+          "description": "Any different body id contacting cam, e.g. slider, rocker, coupler."
+        },
+        "footprint": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "radius"
+              ],
+              "properties": {
+                "type": {
+                  "const": "circle"
+                },
+                "center": {
+                  "$ref": "#/$defs/point2"
+                },
+                "radius": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "vertices"
+              ],
+              "properties": {
+                "type": {
+                  "const": "polygon"
+                },
+                "vertices": {
+                  "type": "array",
+                  "minItems": 3,
+                  "items": {
+                    "$ref": "#/$defs/point2"
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "type",
+                "a",
+                "b",
+                "radius"
+              ],
+              "properties": {
+                "type": {
+                  "const": "capsule"
+                },
+                "a": {
+                  "$ref": "#/$defs/point2"
+                },
+                "b": {
+                  "$ref": "#/$defs/point2"
+                },
+                "radius": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "x-output-contract": {
+    "status": [
+      "success",
+      "infeasible_or_unverified",
+      "solver_failed"
+    ],
+    "success_condition": "status==success AND validation.cam.cam_contact_pass AND validation.continuation_pass",
+    "geometry_integration": "cam_geometry.profile_xy_local (cam BODY-LOCAL XY) and articraft.sdk.cam.build_cam_solid(result)",
+    "fields": [
+      "mechanism",
+      "motion",
+      "cam_geometry",
+      "design_changes",
+      "validation",
+      "optimization"
+    ],
+    "cad_output": "build123d solid, optional STEP export with --step; other bodies/joints constructed by agent from mechanism + motion"
+  }
+}

@@ -26,6 +26,10 @@ from articraft.sdk.testing import TestContext
 _AXES = {"revolute": JointAxis.ROT_Z, "prismatic": JointAxis.TRANS_X}
 
 
+def _metres_per_unit(units: str) -> float:
+    return {"m": 1.0, "mm": 0.001}[units]
+
+
 def apply_planar_joints(
     model: RigidBodyAssembly,
     result: Mapping[str, Any],
@@ -36,6 +40,7 @@ def apply_planar_joints(
     if result["status"] != "success":
         raise ValueError("Apply only a successful planar synthesis result")
     mechanism = result["mechanism"]
+    scale = _metres_per_unit(mechanism["units"]) if "cam_geometry" in result else 1.0
     bodies = {body["id"]: body for body in mechanism["bodies"]}
     ground = next(name for name, body in bodies.items() if body.get("ground"))
     if model.joints or model.articulations or {b.name for b in model.rigid_bodies} != bodies.keys():
@@ -52,7 +57,9 @@ def apply_planar_joints(
         b, bf = joint["b"]
         x, y, yaw = bodies[b]["frames"][bf]["pose"]
         ax, ay, ayaw = bodies[a]["frames"][af]["pose"]
-        zero = initial[name]
+        x, y, ax, ay = x * scale, y * scale, ax * scale, ay * scale
+        coordinate_scale = scale if kind == "prismatic" else 1.0
+        zero = initial[name] * coordinate_scale
         # The SDK assembles at zero. Rebase the B frame and limits to sample 0.
         if kind == "revolute":
             yaw -= zero
@@ -64,7 +71,10 @@ def apply_planar_joints(
             limits = None
             if "limits" in joint:
                 lo, hi = joint["limits"]
-                limits = min(0.0, lo - zero), max(0.0, hi - zero)
+                limits = (
+                    min(0.0, lo * coordinate_scale - zero),
+                    max(0.0, hi * coordinate_scale - zero),
+                )
             dofs.append(JointDOF(_AXES[kind], limits=limits))
         model.joint(
             name,
@@ -84,11 +94,13 @@ def _planar_states(
     model: RigidBodyAssembly, result: Mapping[str, Any]
 ) -> Iterator[tuple[int | None, PhysicsState]]:
     mechanism = result["mechanism"]
+    is_cam = "cam_geometry" in result
+    scale = _metres_per_unit(mechanism["units"]) if is_cam else 1.0
     expected = {j["id"]: j for j in mechanism["joints"]}
     resolved = model.resolve()
     joints = {item.joint.name: item.joint for item in resolved.joints}
-    if not resolved.has_closed_loops or joints.keys() != expected.keys():
-        raise ValueError("Rebuilt model must contain the original planar joint graph and its loops")
+    if joints.keys() != expected.keys() or (not is_cam and not resolved.has_closed_loops):
+        raise ValueError("Rebuilt model must contain the original planar joint graph")
     for name, joint in joints.items():
         spec = expected[name]
         axis = _AXES.get(spec["type"])
@@ -114,11 +126,13 @@ def _planar_states(
 
     def state(poses: Mapping[str, Sequence[float]], coords: Mapping[str, float]) -> PhysicsState:
         matrices = {
-            body: base @ _frame_matrix(JointFrame((x, y, offsets[body]), (0, 0, yaw)))
+            body: base
+            @ _frame_matrix(JointFrame((x * scale, y * scale, offsets[body]), (0, 0, yaw)))
             for body, (x, y, yaw) in poses.items()
         }
         positions = {
-            joint.dof_id(dof): coords[name] - initial[name]
+            joint.dof_id(dof): (coords[name] - initial[name])
+            * (scale if expected[name]["type"] == "prismatic" else 1.0)
             for name, joint in joints.items()
             for dof in joint.dofs
         }
@@ -154,15 +168,21 @@ def verify_planar_motion(
     targets: Sequence[BodyFrame],
     *,
     preview_path: Path | None = None,
+    cam: bool = False,
 ) -> None:
-    """Check closed-loop motion and target poses on the rebuilt SDK model."""
+    """Check saved planar or cam motion and target poses on the rebuilt SDK model."""
     raw = task.read_bytes()
     spec = json.loads(raw)
     result = json.loads(result_path.read_text())
+    label = "cam" if cam else "planar"
     if hashlib.sha256(raw).hexdigest() != result["task_digest"]:
-        raise ValueError("Planar task changed since synthesis")
-    if not ctx.check("planar synthesis accepted", result["status"] == "success"):
+        raise ValueError(f"{label.capitalize()} task changed since synthesis")
+    accepted = result["status"] == "success"
+    if cam and accepted:
+        accepted = result["validation"]["cam"]["cam_contact_pass"]
+    if not ctx.check(f"{label} synthesis accepted", accepted):
         return
+    scale = _metres_per_unit(result["mechanism"]["units"]) if cam else 1.0
     declared = spec.get("targets", [])
     if len(targets) != len(declared):
         features = ", ".join(
@@ -170,7 +190,7 @@ def verify_planar_motion(
             for target in declared
         )
         raise ValueError(
-            f"main.py planar_targets has {len(targets)} entries; expected {len(declared)}. "
+            f"main.py {label}_targets has {len(targets)} entries; expected {len(declared)}. "
             f"Declare the actual CAD BodyFrames in task order ({features or 'no targets'}), "
             "then recompile using the saved synthesis result."
         )
@@ -183,6 +203,10 @@ def verify_planar_motion(
     position_error = angle_error = 0.0
     count = 0
     frames = []
+    achieved = []
+    path_target = next(
+        ((t, f) for t, f in zip(declared, targets, strict=True) if "positions" in t), None
+    )
     for index, state in _planar_states(ctx.model, result):
         count += 1
         if preview_path is not None:
@@ -196,6 +220,10 @@ def verify_planar_motion(
                     .tolist(),
                 }
             frames.append({"bodies": bodies, "dofs": dict(state.dof_positions)})
+            if path_target is not None:
+                target, frame = path_target
+                pose = np.linalg.solve(state.matrix(ground), state.matrix(target["body"]))
+                achieved.append((pose @ _frame_matrix(frame.frame))[:3, 3].tolist())
         if index is None:
             continue
         base_inverse = np.linalg.inv(state.matrix(ground))
@@ -204,26 +232,39 @@ def verify_planar_motion(
             if "positions" in target:
                 position_error = max(
                     position_error,
-                    float(np.linalg.norm(pose[:2, 3] - target["positions"][index])),
+                    float(
+                        np.linalg.norm(pose[:2, 3] - np.asarray(target["positions"][index]) * scale)
+                    ),
                 )
             if "orientations" in target:
                 angle = math.atan2(pose[1, 0], pose[0, 0]) - target["orientations"][index]
                 angle_error = max(angle_error, abs(math.remainder(angle, math.tau)))
-    options = spec.get("options", {})
-    ctx.record_metric("planar waypoint position error", position_error, unit="m")
-    ctx.record_metric("planar waypoint orientation error", angle_error, unit="rad")
+    options = result["mechanism"]["options"] if cam else spec.get("options", {})
+    ctx.record_metric(f"{label} waypoint position error", position_error, unit="m")
+    ctx.record_metric(f"{label} waypoint orientation error", angle_error, unit="rad")
     ctx.check(
-        "planar waypoint position", position_error <= options.get("trajectory_tolerance", 0.001)
+        f"{label} waypoint position",
+        position_error <= options.get("trajectory_tolerance", 0.001) * scale,
     )
     ctx.check(
-        "planar waypoint orientation", angle_error <= options.get("orientation_tolerance", 0.05)
+        f"{label} waypoint orientation", angle_error <= options.get("orientation_tolerance", 0.05)
     )
-    ctx.check("planar loop motion", count > 1)
+    ctx.check("cam motion" if cam else "planar loop motion", count > 1)
     if preview_path is not None and ctx.report().passed:
-        preview = {"schema_version": 1, "body_frames": frames}
+        preview: dict[str, Any] = {"schema_version": 1, "body_frames": frames}
+        if path_target is not None:
+            target, frame = path_target
+            preview.update(
+                base_body=ground,
+                target_positions_m=[
+                    [x * scale, y * scale, achieved[0][2]] for x, y in target["positions"]
+                ],
+                achieved_positions_m=achieved,
+                tcp={"body": target["body"], "xyz_m": frame.xyz, "rpy_rad": frame.rpy},
+            )
         preview_path.write_text(json.dumps(preview, allow_nan=False) + "\n", encoding="utf-8")
     print(
-        f"[trajectory] Checked {count} rebuilt planar states: "
+        f"[trajectory] Checked {count} rebuilt {label} states: "
         f"waypoint error={position_error:.6g} m, orientation error={angle_error:.6g} rad",
         file=sys.stderr,
         flush=True,
