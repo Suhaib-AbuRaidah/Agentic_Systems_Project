@@ -10,7 +10,7 @@ import numpy as np
 import trimesh
 from PIL import Image, ImageDraw
 
-from articraft.sdk._collision import MeshCollisionKernel
+from articraft.sdk._collision import MeshCollisionKernel, Pose
 from articraft.sdk._mesh.core import geometry_to_trimesh
 from articraft.sdk.assembly import WORLD, Joint, JointAxis, RigidBodyAssembly, _frame_matrix
 from articraft.sdk.bodies import RigidBody
@@ -226,7 +226,7 @@ def render_view(
 def _render_model(
     model: RigidBodyAssembly,
     view: ModelView,
-    pose: dict[str, float],
+    pose: Pose,
     mesh_tolerance: float,
     *,
     fit_vertices: np.ndarray | None = None,
@@ -409,20 +409,29 @@ def _render_motion_strip(
     # Pose by the swept DOF's qualified id: a bare joint name resolves only
     # for single-DOF joints, and this one may carry several.
     dof_id = joint.dof_id(swept)
-    positions = list(view.positions)
-    if not positions:
+    count = max(2, int(view.samples))
+    frames_at: list[tuple[float, Pose]] = []
+    solved = model._solved_poses
+    if solved is not None and not view.positions and not base_pose:
+        states = solved.motion or (solved.reference,)
+        for index in np.linspace(0, len(states) - 1, min(len(states), count), dtype=int):
+            state = states[index]
+            frames_at.append((state.dof_positions[dof_id], state))
+    else:
+        positions = view.positions
         if swept.limits is not None:
             low, high = swept.limits
         else:
             low, high = 0.0, math.pi
-        count = max(2, int(view.samples))
-        positions = [
-            min(max(low + (high - low) * index / (count - 1), low), high) for index in range(count)
-        ]
+        if not positions:
+            positions = tuple(
+                min(max(low + (high - low) * index / (count - 1), low), high)
+                for index in range(count)
+            )
+        frames_at = [(value, {**base_pose, dof_id: float(value)}) for value in positions]
     frames: list[Image.Image] = []
     fit_vertices: list[np.ndarray] = []
-    for value in positions:
-        pose = {**base_pose, dof_id: float(value)}
+    for _, pose in frames_at:
         meshes = _world_meshes(
             model,
             pose,
@@ -433,8 +442,7 @@ def _render_motion_strip(
         )
         fit_vertices.extend(np.asarray(item.mesh.vertices) for item in meshes)
     shared_fit = np.concatenate(fit_vertices, axis=0)
-    for value in positions:
-        pose = {**base_pose, dof_id: float(value)}
+    for value, pose in frames_at:
         frame = _render_model(
             model,
             view.view,
@@ -458,7 +466,7 @@ def _render_motion_strip(
 
 def _world_meshes(
     model: RigidBodyAssembly,
-    pose: dict[str, float],
+    pose: Pose,
     mesh_tolerance: float,
     *,
     color_by: ColorMode,
@@ -616,7 +624,7 @@ def _draw_bounds(draw: ImageDraw.ImageDraw, corners: np.ndarray) -> None:
 def _draw_joints(
     draw: ImageDraw.ImageDraw,
     model: RigidBodyAssembly,
-    pose: dict[str, float],
+    pose: Pose,
     center: np.ndarray,
     right: np.ndarray,
     up: np.ndarray,

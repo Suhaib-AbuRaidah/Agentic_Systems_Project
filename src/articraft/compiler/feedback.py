@@ -76,6 +76,7 @@ def build_compile_report_from_payload(payload: Mapping[str, Any]) -> dict[str, A
         stderr=str(payload.get("stderr") or ""),
         returncode=payload.get("returncode"),
         test_report=payload.get("test_report"),
+        fcstd=bool(payload.get("fcstd")),
     )
 
 
@@ -88,9 +89,10 @@ def build_compile_report(
     stderr: str = "",
     returncode: object = None,
     test_report: object = None,
+    fcstd: bool = False,
 ) -> dict[str, Any]:
     report = _report_dict(test_report)
-    bundle = _bundle(status, error, report, traceback_text=traceback_text)
+    bundle = _bundle(status, error, report, traceback_text=traceback_text, fcstd=fcstd)
     return {
         "status": status,
         "error": error,
@@ -182,10 +184,21 @@ def _bundle(
     report: dict[str, Any] | None,
     *,
     traceback_text: str = "",
+    fcstd: bool = False,
 ) -> CompileSignalBundle:
     signals = _signals_from_report(report) if report else []
     if status == "failure" and not _failures(signals):
         signals.append(_runtime_signal(error, traceback_text=traceback_text))
+    if status == "success" and fcstd:
+        signals.append(
+            CompileSignal(
+                "note",
+                "fcstd_artifact",
+                "COMPILE_FCSTD",
+                "Exported FCStd and validated the reopened assembly with Chrono.",
+                group="build",
+            )
+        )
     signals = sorted(
         {signal.dedupe_key: signal for signal in signals}.values(),
         key=_signal_sort_key,
@@ -356,6 +369,11 @@ _FAILURE_SPECS: dict[FailureKind, _FailureSpec] = {
     FailureKind.ARTICULATION_SEPARATION: _FailureSpec(
         "articulation_separation",
         "A hinge or pivot pulls its child away from its parent during motion.",
+    ),
+    FailureKind.KINEMATICS: _FailureSpec(
+        "kinematics",
+        "FCStd kinematic validation failed.",
+        compiler_group="build",
     ),
     FailureKind.AUTHORED: _FailureSpec(
         "test_failure",
@@ -567,6 +585,10 @@ _RUNTIME_RULES = (
 )
 _STRUCTURE_RULES = ("- Fix the model structure first. Local geometry tuning comes after that.",)
 _RULES_BY_KIND = {
+    "kinematics": (
+        "- Use the named constraint, command, or time to inspect the joint frames, "
+        "joint limits, mate references, and drive range.",
+    ),
     "missing_mass": (
         "- Say what each shape is made of: `material=Material.STEEL` on `part.add()`.",
         "- If the library has nothing close, build one: "

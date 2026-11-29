@@ -617,7 +617,7 @@ def test_agent_requires_visible_final_after_fresh_compile(monkeypatch, tmp_path)
     assert model.queries[3].contains("<final_response_required>")
 
 
-def test_agent_does_not_finalize_success_without_a_usdz_result(monkeypatch, tmp_path) -> None:
+def test_agent_does_not_finalize_success_without_an_artifact(monkeypatch, tmp_path) -> None:
     async def run_compile(context, args):
         result = {"status": "success"}
         context.compile_result = result
@@ -641,7 +641,7 @@ def test_agent_does_not_finalize_success_without_a_usdz_result(monkeypatch, tmp_
 
     assert result["status"] == "error"
     assert result["result"] == ""
-    assert result["error"] == "fresh compile did not produce a USDZ result"
+    assert result["error"] == "fresh compile did not produce an artifact"
 
 
 def test_cached_success_survives_a_later_failed_compile(monkeypatch, tmp_path) -> None:

@@ -1,18 +1,21 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
 from harness import WarmEnvironment, run
 
 from articraft.agent.tools import ToolContext, get
+from articraft.agent.workspace.local import LocalWorkspace
 from articraft.sdk._planar_synthesis import (
     PlanarModel,
     SpecificationError,
     fourbar_example,
     slidercrank_example,
 )
+from articraft.sdk.chrono import ChronoKinematics
 from articraft.viewer import load_viewer_run
 
 MAIN = """
@@ -82,12 +85,37 @@ def test_planar_rejects_incompatible_fixed_distance() -> None:
         PlanarModel(spec).solve()
 
 
-@pytest.mark.parametrize("driver_only", [False, True])
-def test_planar_tool_and_compiler_verify_saved_linkage(tmp_path: Path, driver_only: bool):
-    env = WarmEnvironment(output_dir=tmp_path)
+@pytest.mark.parametrize(
+    ("native", "driver_only", "inferred"),
+    [
+        (False, False, False),
+        (False, True, False),
+        (True, False, False),
+        (True, True, False),
+        (True, False, True),
+    ],
+    ids=["usdz-target", "usdz-driver", "fcstd-target", "fcstd-reversing", "fcstd-inferred"],
+)
+def test_planar_tool_and_compiler_verify_saved_linkage(
+    tmp_path: Path, driver_only: bool, native: bool, inferred: bool
+) -> None:
+    if native and not all(
+        (Path(sys.prefix) / "opt" / f"articraft-{name}" / "bin/python").is_file()
+        for name in ("freecad", "chrono")
+    ):
+        pytest.skip("Articraft native runtimes are required for FCStd")
+    env = (
+        LocalWorkspace(output_dir=tmp_path, artifact_format="fcstd")
+        if native
+        else WarmEnvironment(output_dir=tmp_path)
+    )
     run_dir = env.create_run("planar")
     workspace = run_dir / "workspace"
     spec = task_spec(driver_only)
+    if native and driver_only:
+        spec["drivers"][0]["values"] = [-0.6, -0.25, 0.4, 0.75, 0.62, 0.8, 1.0]
+    if inferred:
+        spec["drivers"] = [{"joint": "A", "monotonic": "increasing"}]
     task = workspace / "planar_task.json"
     task.write_text(json.dumps(spec))
     feedback = run(
@@ -100,13 +128,15 @@ def test_planar_tool_and_compiler_verify_saved_linkage(tmp_path: Path, driver_on
     report = json.loads((workspace / feedback["result_path"]).read_text())
     assert len(report["motion"]["intermediate"]) == 12
     targets = "[]"
+    wrong_targets = targets
     if not driver_only:
         assert feedback["design_changes"]
         tip = next(body for body in report["mechanism"]["bodies"] if body["id"] == "coupler")
         x, y = tip["points"]["trace"]["xy"]
         targets = f'[object_model.get_rigid_body("coupler").at(({x!r}, {y!r}, 0))]'
+        wrong_targets = targets.replace(repr(x), repr(x + 0.03))
     main = workspace / "main.py"
-    if not driver_only:
+    if not driver_only and not inferred:
         main.write_text(MAIN.format(result_path=feedback["result_path"], targets="[]"))
         rejected = env.compile_path(run_dir)
         assert rejected["status"] == "error"
@@ -115,6 +145,34 @@ def test_planar_tool_and_compiler_verify_saved_linkage(tmp_path: Path, driver_on
     result = env.compile_path(run_dir)
     assert result["status"] == "success", result.get("error") or result.get("test_report")
     assert "planar loop motion" in result["test_report"]["checks"]
+    if native:
+        assert not result["usdz"]
+        trajectory = ChronoKinematics(result["fcstd"]).simulate(samples=7)
+        assert all(sample.state is not None for sample in trajectory), trajectory[-1]
+        drive = spec["drivers"][0]
+        if inferred:
+            assert report["validation"]["continuation_driver_joint_ids"] == [drive["joint"]]
+            drive_values = [
+                float(point[drive["joint"]]) for point in report["motion"]["joint_coordinates"]
+            ]
+        else:
+            drive_values = [float(value) for value in drive["values"]]
+        states = [sample.state for sample in trajectory if sample.state is not None]
+        assert [state.dof_positions[drive["joint"] + ".rotZ"] for state in states] == pytest.approx(
+            [value - drive_values[0] for value in drive_values], abs=1e-7
+        )
+        closing_joint = spec["joints"][-1]["id"]
+        assert trajectory[-1].residuals[f"joint:{closing_joint}:linear_m"] < 1e-7
+        if driver_only:
+            values = [state.dof_positions["rail.transX"] for state in states]
+            expected = [point["rail"] for point in report["motion"]["joint_coordinates"]]
+            assert values == pytest.approx([value - expected[0] for value in expected], abs=1e-6)
+        elif not inferred:
+            main.write_text(MAIN.format(result_path=feedback["result_path"], targets=wrong_targets))
+            rejected = env.compile_path(run_dir)
+            assert rejected["status"] == "error"
+            assert "planar waypoint position" in str(rejected["test_report"])
+        return
     viewer = load_viewer_run(run_dir)
     version = Path(result["usdz"]).stem
     playback = json.loads(viewer.trajectories[version].read_text())
@@ -131,7 +189,7 @@ def test_planar_tool_and_compiler_verify_saved_linkage(tmp_path: Path, driver_on
         ]
         assert len(playback["achieved_positions_m"]) == len(frames)
         assert playback["achieved_positions_m"][0][2] == pytest.approx(0.012)
-        main.write_text(main.read_text().replace(targets, targets.replace(repr(x), repr(x + 0.03))))
+        main.write_text(MAIN.format(result_path=feedback["result_path"], targets=wrong_targets))
         rejected = env.compile_path(run_dir)
         assert rejected["status"] == "error"
         assert "planar waypoint position" in str(rejected["test_report"])

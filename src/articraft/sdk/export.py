@@ -108,6 +108,7 @@ def export_assembly(
     if not isinstance(assembly, RigidBodyAssembly):
         raise TypeError("export_assembly requires a RigidBodyAssembly")
     resolved = assembly.resolve()
+    resolved._require_no_mates("USDZ export")
     root = Path(output_dir)
     root.mkdir(parents=True, exist_ok=True)
     usdz = _next_usdz_path(root / "usdz")

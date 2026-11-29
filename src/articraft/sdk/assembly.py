@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TypeAlias, cast
+from typing import ClassVar, Literal, TypeAlias, cast
 
 import numpy as np
+from build123d import Curve, Edge, Wire
 from scipy.optimize import least_squares  # pyright: ignore[reportMissingTypeStubs]
 from scipy.spatial.transform import Rotation  # pyright: ignore[reportMissingTypeStubs]
 
+from articraft.sdk._solved_poses import SolvedPoses
 from articraft.sdk._values import _as_identifier, _as_name, _finite, _positive
-from articraft.sdk.bodies import RigidBody, RigidBodyRef
+from articraft.sdk.bodies import RigidBody, RigidBodyRef, _validate_geometry
 from articraft.sdk.errors import LoopClosureError, ValidationError
 from articraft.sdk.frames import WORLD, BodyFrame, JointFrame, _matrix_rpy, _WorldEndpoint
 from articraft.sdk.mass import MassProperties
@@ -150,6 +152,142 @@ class Joint:
 
 JointRef: TypeAlias = str | Joint
 ArticulationRootRef: TypeAlias = RigidBodyRef | Joint
+PathCurve: TypeAlias = Edge | Wire | Curve
+MateKind: TypeAlias = Literal["path", "gear", "rack_and_pinion"]
+
+
+def _validate_path_curve(curve: PathCurve) -> None:
+    if not isinstance(curve, Edge | Wire | Curve):
+        raise ValidationError("path mate curve must be a build123d Edge, Wire, or Curve")
+    _validate_geometry(curve, context="path mate curve")
+    lengths = [edge.length for edge in curve.edges()]
+    if not lengths or any(not math.isfinite(length) or length <= 0 for length in lengths):
+        raise ValidationError("path mate curve must have nonzero finite length")
+    if isinstance(curve, Curve) and len(curve.wires()) != 1:
+        raise ValidationError("path mate curve must form one connected wire")
+
+
+def _mate_ratio(value: float) -> float:
+    ratio = _finite(value, field_name="mate transmission ratio")
+    if ratio == 0:
+        raise ValidationError("mate transmission ratio must be nonzero")
+    return ratio
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class PathMate:
+    """Constrain the origin of a body-local frame to another body's CAD curve."""
+
+    kind: ClassVar[Literal["path"]] = "path"
+    name: str
+    point: BodyFrame
+    curve_body: RigidBody
+    curve: PathCurve
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "name", _as_identifier(self.name, field_name="mate name"))
+        if not isinstance(self.point, BodyFrame) or not isinstance(self.point.body, RigidBody):
+            raise ValidationError("path mate point must be a rigid body's body.at(...) frame")
+        if not isinstance(self.curve_body, RigidBody) or self.curve_body is self.point.body:
+            raise ValidationError("path mate curve must belong to a different rigid body")
+        _validate_path_curve(self.curve)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class GearMate:
+    """Couple two rotation coordinates as joint1 = ratio * joint0 + phase (radians)."""
+
+    kind: ClassVar[Literal["gear"]] = "gear"
+    name: str
+    joint0: Joint
+    joint1: Joint
+    ratio: float
+    phase: float = 0.0
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "name", _as_identifier(self.name, field_name="mate name"))
+        if self.joint0 is self.joint1 or any(
+            not isinstance(joint, Joint) or not joint.is_revolute
+            for joint in (self.joint0, self.joint1)
+        ):
+            raise ValidationError("gear mate requires two distinct revolute joints")
+        object.__setattr__(self, "ratio", _mate_ratio(self.ratio))
+        object.__setattr__(self, "phase", _finite(self.phase, field_name="gear mate phase"))
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class RackAndPinionMate:
+    """Couple the rack displacement to pinion angle using metres per radian."""
+
+    kind: ClassVar[Literal["rack_and_pinion"]] = "rack_and_pinion"
+    name: str
+    pinion: Joint
+    rack: Joint
+    ratio: float
+    offset: float = 0.0
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "name", _as_identifier(self.name, field_name="mate name"))
+        if not isinstance(self.pinion, Joint) or not self.pinion.is_revolute:
+            raise ValidationError("rack-and-pinion mate pinion must be a revolute joint")
+        if not isinstance(self.rack, Joint) or not self.rack.is_prismatic:
+            raise ValidationError("rack-and-pinion mate rack must be a prismatic joint")
+        object.__setattr__(self, "ratio", _mate_ratio(self.ratio))
+        object.__setattr__(
+            self, "offset", _finite(self.offset, field_name="rack-and-pinion offset")
+        )
+
+
+Mate: TypeAlias = PathMate | GearMate | RackAndPinionMate
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Drive:
+    """Optional motion for a joint DOF in metres or radians, with duration in seconds."""
+
+    name: str
+    joint: Joint
+    dof: JointDOF
+    initial_position: float
+    final_position: float
+    duration: float
+    waypoints: tuple[float, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "name", _as_identifier(self.name, field_name="drive name"))
+        if not isinstance(self.joint, Joint) or not any(dof is self.dof for dof in self.joint.dofs):
+            raise ValidationError("drive must target a DOF authored on its joint")
+        for field_name in ("initial_position", "final_position"):
+            position = _finite(getattr(self, field_name), field_name=f"drive {field_name}")
+            if (
+                self.dof.limits is not None
+                and not self.dof.limits[0] <= position <= self.dof.limits[1]
+            ):
+                raise ValidationError(
+                    f"drive {field_name} is outside limits {self.dof.limits!r} on {self.dof_id!r}"
+                )
+            object.__setattr__(self, field_name, position)
+        object.__setattr__(self, "duration", _positive(self.duration, field_name="drive duration"))
+        waypoints = tuple(_finite(value, "drive waypoint") for value in self.waypoints)
+        if waypoints:
+            if len(waypoints) < 2 or (waypoints[0], waypoints[-1]) != (
+                self.initial_position,
+                self.final_position,
+            ):
+                raise ValidationError(
+                    "drive waypoints must include the initial and final positions"
+                )
+            if self.dof.limits is not None and any(
+                not self.dof.limits[0] <= value <= self.dof.limits[1] for value in waypoints
+            ):
+                raise ValidationError(
+                    f"drive waypoints are outside limits {self.dof.limits!r} on {self.dof_id!r}"
+                )
+        object.__setattr__(self, "waypoints", waypoints)
+
+    @property
+    def dof_id(self) -> str:
+        return self.joint.dof_id(self.dof)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -257,6 +395,13 @@ class ResolvedRigidBodyAssembly:
     reference_state: PhysicsState
     has_closed_loops: bool
     scene: PhysicsScene
+    mates: tuple[Mate, ...] = ()
+    drives: tuple[Drive, ...] = ()
+
+    def _require_no_mates(self, operation: str) -> None:
+        if self.mates:
+            names = ", ".join(f"{mate.name!r} ({mate.kind})" for mate in self.mates)
+            raise ValidationError(f"{operation} does not support assembly mates: {names}")
 
     def get_rigid_body(self, body: RigidBodyRef) -> RigidBody:
         name = _body_name(body, field_name="rigid body")
@@ -286,6 +431,7 @@ class ResolvedRigidBodyAssembly:
         linear_tolerance: float = 1e-6,
         angular_tolerance: float = 1e-6,
     ) -> PhysicsState:
+        self._require_no_mates("Physics state validation")
         if not isinstance(state, PhysicsState):
             raise ValidationError("state must be a PhysicsState")
         expected = {body.name for body in self.rigid_bodies}
@@ -366,6 +512,7 @@ class ResolvedRigidBodyAssembly:
     def forward_kinematics(self, dof_positions: Mapping[str, float] | None = None) -> PhysicsState:
         """Pose the articulation tree and solve unspecified coordinates that close loops."""
 
+        self._require_no_mates("Forward kinematics")
         positions = {
             _as_name(name, field_name="joint position"): _finite(
                 value, field_name=f"joint position {name!r}"
@@ -424,13 +571,16 @@ class ResolvedRigidBodyAssembly:
 
 @dataclass
 class RigidBodyAssembly:
-    """A connected graph of USD rigid bodies, joints, and solver articulations."""
+    """A connected rigid-body joint graph with optional mates and drives."""
 
     name: str
     scene: PhysicsScene = field(default=PhysicsScene(), kw_only=True)
     rigid_bodies: list[RigidBody] = field(default_factory=list, init=False)
     joints: list[Joint] = field(default_factory=list, init=False)
     articulations: list[Articulation] = field(default_factory=list, init=False)
+    mates: list[Mate] = field(default_factory=list, init=False)
+    drives: list[Drive] = field(default_factory=list, init=False)
+    _solved_poses: SolvedPoses | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.name = _as_identifier(self.name, field_name="assembly name")
@@ -480,6 +630,78 @@ class RigidBodyAssembly:
             raise ValidationError(f"duplicate joint name: {joint.name!r}")
         self.joints.append(joint)
         return joint
+
+    def mate(
+        self,
+        name: str,
+        kind: MateKind,
+        endpoint0: BodyFrame | JointRef,
+        endpoint1: RigidBodyRef | JointRef,
+        *,
+        curve: PathCurve | None = None,
+        ratio: float | None = None,
+        phase: float | None = None,
+        offset: float | None = None,
+    ) -> Mate:
+        """Register a path, gear, or rack-and-pinion constraint definition."""
+        definition: Mate
+        if kind == "path":
+            if not isinstance(endpoint0, BodyFrame) or not isinstance(endpoint1, RigidBody | str):
+                raise ValidationError("path mate requires a body.at(...) point and a curve body")
+            if curve is None or any(value is not None for value in (ratio, phase, offset)):
+                raise ValidationError("path mate requires only the curve option")
+            body = self.get_rigid_body(endpoint1)
+            if isinstance(endpoint1, RigidBody) and body is not endpoint1:
+                raise ValidationError("path mate curve body belongs to another assembly")
+            definition = PathMate(name, endpoint0, body, curve)
+            self._endpoint(endpoint0.body, field_name="path mate point")
+        elif kind in ("gear", "rack_and_pinion"):
+            if not isinstance(endpoint0, Joint | str) or not isinstance(endpoint1, Joint | str):
+                raise ValidationError(f"{kind} mate endpoints must be joints")
+            if ratio is None or curve is not None:
+                raise ValidationError(f"{kind} mate requires a ratio and accepts no curve")
+            joint0 = self._registered_joint(endpoint0)
+            joint1 = self._registered_joint(endpoint1)
+            if kind == "gear":
+                if offset is not None:
+                    raise ValidationError("gear mate uses phase for its angular offset")
+                definition = GearMate(name, joint0, joint1, ratio, 0.0 if phase is None else phase)
+            else:
+                if phase is not None:
+                    raise ValidationError("rack-and-pinion mate uses a linear offset")
+                definition = RackAndPinionMate(
+                    name, joint0, joint1, ratio, 0.0 if offset is None else offset
+                )
+        else:
+            raise ValidationError(f"unknown mate kind: {kind!r}")
+        if any(existing.name == definition.name for existing in self.mates):
+            raise ValidationError(f"duplicate mate name: {definition.name!r}")
+        self.mates.append(definition)
+        return definition
+
+    def drive(
+        self,
+        name: str,
+        joint: JointRef,
+        dof: JointDOF | JointAxis | str,
+        *,
+        initial_position: float,
+        final_position: float,
+        duration: float,
+        waypoints: Sequence[float] = (),
+    ) -> Drive:
+        """Register simulation-only motion, interpolating optional equally timed waypoints."""
+        target = self._registered_joint(joint)
+        authored = dof if isinstance(dof, JointDOF) else target.get_dof(dof)
+        drive = Drive(
+            name, target, authored, initial_position, final_position, duration, tuple(waypoints)
+        )
+        if any(existing.name == drive.name for existing in self.drives):
+            raise ValidationError(f"duplicate drive name: {drive.name!r}")
+        if any(existing.joint is target and existing.dof is authored for existing in self.drives):
+            raise ValidationError(f"joint DOF {drive.dof_id!r} already has a drive")
+        self.drives.append(drive)
+        return drive
 
     def frame_in(
         self,
@@ -586,15 +808,11 @@ class RigidBodyAssembly:
             has_closed_loops=has_closed_loops,
             scene=self.scene,
         )
-        reference = unresolved.validate_state(unresolved.reference_state)
-        return ResolvedRigidBodyAssembly(
-            name=unresolved.name,
-            rigid_bodies=unresolved.rigid_bodies,
-            joints=unresolved.joints,
-            articulations=unresolved.articulations,
-            reference_state=reference,
-            has_closed_loops=unresolved.has_closed_loops,
-            scene=unresolved.scene,
+        return replace(
+            unresolved,
+            reference_state=unresolved.validate_state(unresolved.reference_state),
+            mates=tuple(self.mates),
+            drives=tuple(self.drives),
         )
 
     def physics_state(
@@ -615,6 +833,12 @@ class RigidBodyAssembly:
             raise ValidationError(f"unknown {field_name} rigid body: {endpoint!r}") from exc
         if resolved is not endpoint:
             raise ValidationError(f"{field_name} frame belongs to another assembly")
+        return resolved
+
+    def _registered_joint(self, joint: JointRef) -> Joint:
+        resolved = self.get_joint(joint)
+        if isinstance(joint, Joint) and resolved is not joint:
+            raise ValidationError(f"joint {joint.name!r} belongs to another assembly")
         return resolved
 
     def _root(self, root: ArticulationRootRef) -> RigidBody | Joint:
@@ -676,6 +900,34 @@ def _validate_members(assembly: RigidBodyAssembly) -> None:
             raise ValidationError(
                 f"articulation {articulation.name!r} root joint is outside this assembly"
             )
+
+    if any(
+        not isinstance(mate, PathMate | GearMate | RackAndPinionMate) for mate in assembly.mates
+    ):
+        raise ValidationError("assembly mates must contain mate definitions")
+    if len({mate.name for mate in assembly.mates}) != len(assembly.mates):
+        raise ValidationError("mate names must be unique")
+    for mate in assembly.mates:
+        if isinstance(mate, PathMate):
+            if any(id(body) not in body_ids for body in (mate.point.body, mate.curve_body)):
+                raise ValidationError(f"mate {mate.name!r} references a body outside this assembly")
+            _validate_path_curve(mate.curve)
+            continue
+        joints = (
+            (mate.joint0, mate.joint1) if isinstance(mate, GearMate) else (mate.pinion, mate.rack)
+        )
+        if any(id(joint) not in joint_ids for joint in joints):
+            raise ValidationError(f"mate {mate.name!r} references a joint outside this assembly")
+
+    if any(not isinstance(drive, Drive) for drive in assembly.drives):
+        raise ValidationError("assembly drives must contain Drive values")
+    if len({drive.name for drive in assembly.drives}) != len(assembly.drives):
+        raise ValidationError("drive names must be unique")
+    for drive in assembly.drives:
+        if id(drive.joint) not in joint_ids:
+            raise ValidationError(f"drive {drive.name!r} references a joint outside this assembly")
+    if len({drive.dof_id for drive in assembly.drives}) != len(assembly.drives):
+        raise ValidationError("a joint DOF can have only one drive")
     if not _graph_connected(tuple(assembly.rigid_bodies), tuple(assembly.joints)):
         raise ValidationError("assembly rigid bodies must form one connected joint graph")
 

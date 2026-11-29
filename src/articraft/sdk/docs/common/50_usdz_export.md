@@ -1,5 +1,8 @@
 # USDZ export
 
+This exporter supports conventional joint graphs. Use [FreeCAD export](51_freecad_export.md)
+for advanced mates or stored drives.
+
 Import the exporter from `articraft.sdk.export`:
 
 ```python

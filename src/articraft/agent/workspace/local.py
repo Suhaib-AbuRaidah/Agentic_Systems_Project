@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from articraft import package_dir
 from articraft.agent._child_process import child_environment
 from articraft.agent.record import Record
-from articraft.compiler.result import CompilePayload, CompileResult
+from articraft.compiler.result import ArtifactFormat, CompilePayload, CompileResult
 from articraft.settings import DEFAULT_COMPILE_TIMEOUT_SECONDS, DEFAULT_OUTPUT_DIR
 
 _COMPILE_PROGRESS_FILE = ".compile-progress.json"
@@ -25,6 +25,7 @@ class LocalWorkspaceConfig(BaseModel):
     output_dir: Path = DEFAULT_OUTPUT_DIR
     timeout_seconds: float = Field(default=DEFAULT_COMPILE_TIMEOUT_SECONDS, gt=0.0)
     physics_enabled: bool = False
+    artifact_format: ArtifactFormat = "auto"
 
 
 DEFAULT_MAIN_PY = """from build123d import Box
@@ -89,6 +90,8 @@ class LocalWorkspace:
         ]
         if self.config.physics_enabled:
             args.append("--physics")
+        if self.config.artifact_format != "auto":
+            args.extend(("--artifact-format", self.config.artifact_format))
         completed = _run_isolated_process(
             args,
             cwd=run_dir.resolve(),

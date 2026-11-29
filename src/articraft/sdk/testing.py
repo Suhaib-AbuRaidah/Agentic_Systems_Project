@@ -63,6 +63,7 @@ class FailureKind(StrEnum):
     OVERLAP = "overlap"
     CONTACT = "contact"
     ARTICULATION_SEPARATION = "articulation_separation"
+    KINEMATICS = "kinematics"
     MISSING_MASS = "missing_mass"
     AUTHORED = "authored"
 
@@ -400,6 +401,8 @@ class TestContext:
             updates[dof_id] = position
         previous = dict(self._pose)
         previous_state = self._state
+        if solved := self.model._solved_poses:
+            solved.at({**previous, **updates})
         self._pose.update(updates)
         self._state = None
         try:
@@ -412,7 +415,12 @@ class TestContext:
     def state(self, state: PhysicsState) -> Iterator[None]:
         """Temporarily inspect an authoritative complete body-pose state."""
 
-        checked = self.model.resolve().validate_state(state)
+        solved = self.model._solved_poses
+        checked = (
+            solved.checked(state)
+            if solved is not None and self.model.mates
+            else self.model.resolve().validate_state(state)
+        )
         previous = self._state
         self._state = checked
         try:
@@ -427,6 +435,8 @@ class TestContext:
         check vacuously, so it is an error: pose the tree joints instead.
         """
 
+        if self.model._solved_poses is not None:
+            return
         resolved = self.model.resolve()
         joint = resolved.get_joint(name)
         if joint.exclude_from_articulation:
@@ -1350,6 +1360,7 @@ class TestContext:
         gap_tol = _non_negative(gap_tol, "gap_tol")
         check_name = name or f"fail_if_articulation_separates_child(gap_tol={gap_tol:.6g})"
         findings: list[str] = []
+        solved = self.model._solved_poses
         # A loop closing joint never places its child: the child moves when the
         # tree joints around the ring are swept, so skipping it here loses no
         # coverage a posable sweep could give. (Carried across from #116, where
@@ -1368,23 +1379,31 @@ class TestContext:
             )
             if swept is None:
                 continue
-            if articulation.name in closers:
+            if solved is None and articulation.name in closers:
                 continue
             parent = _part_name(cast(RigidBody, articulation.body0).name, field_name="parent")
             child = _part_name(cast(RigidBody, articulation.body1).name, field_name="child")
             # Pose by the swept DOF's qualified id: a bare joint name only
             # resolves for single-DOF joints, and this joint may carry six.
             dof_id = articulation.dof_id(swept)
-            values = _articulation_sweep_values(articulation, samples, swept)
             gaps: list[tuple[float, float]] = []
-            for value in values:
-                try:
-                    with self.pose({dof_id: value}):
-                        gaps.append((self.distance_between(parent, child).distance, value))
-                except LoopClosureError:
-                    # The ring cannot reach this sweep value; there is no pose
-                    # here for the child to separate in.
-                    continue
+            if solved is not None:
+                for state in (solved.reference, *solved.motion):
+                    with self.state(state):
+                        gaps.append(
+                            (
+                                self.distance_between(parent, child).distance,
+                                state.dof_positions[dof_id],
+                            )
+                        )
+            else:
+                for value in _articulation_sweep_values(articulation, samples, swept):
+                    try:
+                        with self.pose({dof_id: value}):
+                            gaps.append((self.distance_between(parent, child).distance, value))
+                    except LoopClosureError:
+                        # The ring cannot reach this independent sweep value.
+                        continue
             if not gaps:
                 self.warn(
                     f"articulation separation sweep skipped {articulation.name!r}: "

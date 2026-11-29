@@ -44,8 +44,7 @@ reference, or ordinary construction calls for one.
 
 ## Add retained motion
 
-First, use `model.joint(...)` to connect two bodies. Then use `model.articulation(...)` to
-select the solver tree.
+Connect bodies with `model.joint(...)`. Select the solver tree with `model.articulation(...)`.
 
 ```python
 from articraft.sdk import JointAxis, JointDOF
@@ -71,10 +70,8 @@ both endpoints when possible.
 The endpoint frames coincide at rest. Each joint limit uses radians or meters and must include
 zero.
 
-Count every physical pivot. A body with two pivots needs two joints, which creates a closed
-loop.
-
-Author every joint in a closed loop. Omit one closing joint from the articulation tree.
+Author every physical joint. Keep closing joints outside the articulation tree.
+In auto mode, advanced mates select FCStd and Chrono. Conventional assemblies use USDZ.
 
 ## Read the applicable reference
 
@@ -83,7 +80,7 @@ Read only the reference that applies to your next task:
 - Read `docs/sdk/common/10_errors.md` for errors and validation.
 - Read `docs/sdk/common/20_core_types.md` for shared units and types.
 - Read `docs/sdk/common/30_assembly.md` for assemblies, bodies, and shapes.
-- Read `docs/sdk/common/35_joints.md` for joints and articulations.
+- Read `docs/sdk/common/35_joints.md` for joints, mates, and drives.
 - Read `docs/sdk/common/37_materials.md` for materials and mass.
 - Read `docs/sdk/common/38_simulation_settings.md` for gravity and initial motion.
 - Read `docs/sdk/common/40_testing.md` for checks and geometry inspection.
@@ -92,6 +89,8 @@ Read only the reference that applies to your next task:
 - For a rotating disc cam with prescribed follower motion, read `docs/sdk/common/44_cam_synthesis.md`.
 - Visual views and report artifacts: `docs/sdk/common/45_visual_evidence.md`.
 - Read `docs/sdk/common/50_usdz_export.md` for USDZ output.
+- Read `docs/sdk/common/51_freecad_export.md` to select FCStd explicitly.
+- Read `docs/sdk/common/52_chrono_kinematics.md` to solve an exported FCStd.
 - Read `docs/sdk/mesh/00_mesh_geometry.md` for mesh editing and solid builders.
 - Read `docs/sdk/mesh/10_profiles.md` for profiles and curve samples.
 - Read `docs/sdk/mesh/20_wires_and_sweeps.md` for wires, pipes, and sweeps.

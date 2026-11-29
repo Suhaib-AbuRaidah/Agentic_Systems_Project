@@ -13,6 +13,8 @@ _AGENT_FACING_KEYS = frozenset(
         "status",
         "manifest",
         "usdz",
+        "artifact",
+        "fcstd",
         "error",
         "stdout",
         "stderr",

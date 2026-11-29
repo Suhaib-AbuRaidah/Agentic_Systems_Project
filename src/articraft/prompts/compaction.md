@@ -7,7 +7,8 @@ Use this exact format:
 ## Current Design
 
 Keep the current scale, dimensions, parts, geometry strategy, materials, joints,
-axes, limits, contacts, clearances, and allowances. Keep exact names and numbers.
+axes, limits, mates, independent drives, contacts, clearances, and allowances.
+Keep exact names and numbers.
 
 ## Workspace
 
@@ -16,8 +17,8 @@ files instead of copying code.
 
 ## Validation
 
-Keep required previews, inspected images and findings, compile freshness,
-checks, and unresolved signals.
+Keep required previews, inspected images and findings, artifact format, compile
+freshness, checks, and unresolved signals.
 
 ## Decisions
 

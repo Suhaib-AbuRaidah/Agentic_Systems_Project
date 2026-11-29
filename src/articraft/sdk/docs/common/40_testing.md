@@ -27,7 +27,7 @@ def run_tests() -> TestReport:
 Add checks for facts that are important to the requested object. The compiler adds the baseline
 checks on this page.
 
-Read [USDZ export](50_usdz_export.md) for the output from a passing report.
+See [USDZ export](50_usdz_export.md) and [FCStd export](51_freecad_export.md) for the outputs.
 
 ## Units and geometry
 
@@ -54,11 +54,12 @@ body.
 
 A missing body or shape raises `ValidationError`.
 
-`ctx.pose({...})` applies temporary tree positions. It also solves unspecified positions in
-closed loops.
+`ctx.pose({...})` applies temporary joint commands. The solver finds unspecified positions
+in closed loops and mated assemblies during the applicable compile.
 
 `ctx.state(physics_state)` uses a complete `PhysicsState`. Use it for multiple articulation
-trees or poses from a physics engine.
+trees or poses from a physics engine. For mated assemblies, use states from the active
+Chrono compile, such as those returned by `planar_motion_states(...)`.
 
 ## Check frame intent
 
@@ -293,21 +294,21 @@ Use the qualified form for a joint with several free axes. The same identifiers 
 Qualified identifiers contain a dot, so pass them through the mapping argument. Each value must
 be finite and within its limits.
 
-An invalid position raises `ValidationError` at the `pose()` call. You cannot pose a fixed joint
-or a closing joint.
+An invalid command raises `ValidationError` at the `pose()` call.
+With standalone SDK kinematics, command a tree joint. During FCStd compilation, give
+`ctx.pose(...)` feasible independent commands. Chrono solves the remaining positions.
 
 The context restores the previous pose when the `with` block ends. Nested blocks restore the
 pose that was active before each block.
 
-In a closed loop, direct measurements raise `LoopClosureError` for an unreachable pose. Sweep
-checks record an unreachable sample as a failure and continue.
-
-The mechanism determines the position of a closing joint, so you cannot pose it directly.
+With standalone SDK kinematics, direct measurements raise `LoopClosureError` for an unreachable
+loop pose. Sweep checks record an unreachable sample as a failure and continue.
 
 ### `PoseSample`
 
-`sample_joint(...)` returns `PoseSample` records. It requires a joint with one degree of freedom
-and rejects closing joints.
+`sample_joint(...)` returns `PoseSample` records. It requires a joint with one degree of freedom.
+Standalone sampling accepts tree joints. For native synthesis checks, use
+`planar_motion_states(...)` to work from the solved motion.
 
 The default sweep spans the authored limits. A closed loop can have a smaller reachable range,
 so sweep checks record unreachable samples as failures.
@@ -500,8 +501,9 @@ bad triangles, disconnected debris, and invalid topology.
 
 ## Compiler owned checks
 
-The compile worker runs `run_tests()` first. It then copies authored overlap, isolation, and mesh
-health allowances into a new context and runs these baseline checks before export:
+On the FCStd path, the compiler exports and solves motion before `run_tests()`.
+On the USDZ path, export follows the checks.
+The worker copies authored allowances into a new context for the baseline checks.
 
 1. `check_model_valid()`
 2. `fail_if_mesh_unhealthy()`
@@ -512,11 +514,11 @@ health allowances into a new context and runs these baseline checks before expor
 7. `fail_if_parts_overlap_in_current_pose()`
 8. `fail_if_articulation_separates_child()`
 
-If model validity fails, the worker stops the rest of the baseline pass. When the object is valid
-enough to inspect, model validity, mesh health, missing mass properties, and USDZ validation can
-block the compiler. The other baseline methods appear as nonblocking diagnostics.
-Add an authored check when one of those findings is important to the requested object.
-The failed check still makes the compile fail and prevents final publication.
+A model validity failure stops the baseline pass.
+Mesh health, required mass properties, and export validation can also block compilation.
+On the FCStd path, kinematic solve failures and unallowed overlaps in checked poses also block.
+On the USDZ path, baseline overlap findings are diagnostic.
+Add authored checks for other conditions required by the requested object.
 
 The merged report keeps one copy of each check name. A compiler failure replaces an authored
 failure with the same name. A passing compiler check never erases an authored failure. Exact
@@ -588,8 +590,8 @@ Mere contact passes. Bounds penetration at or below either physical threshold al
 shape allowance suppresses only its exact pair. The report includes at most one representative
 unallowed shape pair for each part pair, chosen by overlap depth and volume.
 
-The baseline check uses the rest pose. Use `with ctx.pose(...)` and an authored exact check when a
-different pose is important to the requested mechanism.
+The USDZ baseline uses the rest pose. The FCStd baseline also checks solved motion configurations.
+Use an authored check when a particular pose or clearance matters.
 
 ## Choose checks
 

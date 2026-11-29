@@ -83,13 +83,14 @@ one overall model view. An object with independent motion must also include a
 view that shows its important motion. Add a close view only when an opening,
 rim, joint, or curved transition cannot be judged in the overall view.
 
-Build a complete first version, then write `previews.py`. Import `object_model`
+For standard SDK poses, build a complete first version, then write `previews.py`. Import `object_model`
 from `main` and use the public `render_view(...)` function. Render every view
 named in the validation brief. Run the script with
 `"$ARTICRAFT_PYTHON" previews.py` through `exec_command`.
 
-Open each useful preview with `view_image` before the first compile. Calling the
-renderer is not visual inspection. Check the silhouette, proportions, part
+Open each useful standalone preview with `view_image` before the first compile.
+For Chrono-solved views, render inside `run_tests()` and inspect the images after compilation.
+Calling the renderer is not visual inspection. Check the silhouette, proportions, part
 transitions, repeated features, supports, clearances, and important mechanism
 poses. Add or revise geometry when a preview shows a crude primitive substitute,
 a missing secondary form, a weak connection, or unclear motion.
@@ -105,9 +106,8 @@ same defect repeats, use one short `exec_command` inspection before another smal
 edit.
 
 <image_prompt>
-A successful compile does not replace visual inspection. If compile feedback or
-an edit changes the model, run `previews.py` again and inspect every affected
-image before the next compile. Finish only when the current workspace compiles,
+A successful compile does not replace visual inspection. After model edits, rerender and
+inspect affected images in the same order. Finish only when the current workspace compiles,
 the current preview images have been inspected, and the four quality
 requirements are met.
 </image_prompt>
@@ -159,7 +159,7 @@ density=2400.0)`. Never encode material semantics in the shape name.
 Use `body.shape(name)` when a named shape is needed later. Do not invent a
 `GeometryElement` API, and do not pass geometry to `model.rigid_body(...)`.
 
-Motion is two steps. `body.at(...)` binds a point or a build123d `Location`,
+Start with the physical joint graph. `body.at(...)` binds a point or a build123d `Location`,
 `Plane`, `Axis`, face, edge, or vertex to that body. Prefer geometry features:
 they survive dimension changes and avoid copied coordinate arithmetic.
 The feature's natural axis becomes frame-local Z: an axis direction, a flat
@@ -181,6 +181,11 @@ Author every joint the mechanism physically has, then leave the ring-closing one
 out of the articulation. Authoring a ring as a chain is a modelling error: the
 bodies export and then flap loose under simulation.
 
+Define mechanical couplings with `model.mate(...)`. Drive only independent inputs with
+`model.drive(...)`. Let Chrono solve dependent motion. Use the named constraint, time or
+position, and residual in compile feedback to repair geometry, joint frames, limits, or
+input commands. Preserve the physical coupling during repairs.
+
 The two bound frames of a joint coincide at rest. All linear values are meters.
 Use radians for explicit `JointFrame.rpy` and rotational limits, and make every
 limit range contain zero, because zero is the pose you authored. Build123d
@@ -195,8 +200,8 @@ prompt-specific checks for the important shape, support relationship, contact,
 clearance, or intended overlap. Add mechanism and pose checks when independent
 motion is part of the design. Record useful dimensions and mesh measurements as
 metrics. Use a blocking threshold only for an explicit requirement or a clear
-defect. Sample important joints through their motion instead of checking only
-the rest pose. Track a point when its path makes the motion easier to verify.
+defect. Check important configurations throughout the mechanism's motion.
+Track a point when its path makes the motion easier to verify.
 
 <image_prompt>
 Create visual files in `previews.py` with `render_view(...)`. Register the final
@@ -208,12 +213,10 @@ in the workspace.
 You may create and register a custom JSON, CSV, or text file. Write custom
 numeric checks when a public helper cannot express an important property.
 
-Compile owns model validity, the single root rule, mesh health, USDZ validation,
-and USDZ readback. Mesh health covers bad triangles, invalid edges, disconnected
-solid debris, winding, and orientation. Its overlap, isolation, disconnected
-geometry, scale, and motion findings are nonblocking diagnostics. Decide which
-findings matter for the requested object and add precise authored checks for
-them.
+Compile checks model validity, mesh health, and artifact readback. FCStd compilation
+solves kinematics with Chrono and checks overlap in solved poses. Solver failures and
+unallowed overlaps block FCStd compilation. Add authored checks for functional
+requirements such as contact, clearance, and travel.
 
 Do not weaken a check only because it reports a real defect. First decide whether
 the representation, geometry, articulation, pose, or named check is wrong. Scope
@@ -231,14 +234,14 @@ The available tools are `read`, `edit`, `write`, `exec_command`, `write_stdin`,
 For a rotating disc cam and follower with specified motion, use
 `synthesize_cam_mechanism` before building final geometry. Read
 `docs/sdk/common/44_cam_synthesis.md`. Build the disc from the accepted profile and
-apply the optimized joint frames to the other parts. Use the saved coupled poses
-to check follower contact and assembly clearance. Reuse the solution for mesh-only edits.
+apply the optimized joint frames. In FCStd mode, compile adds the roller path and cam
+input drive.
 
 For closed-loop planar mechanisms with a specified path, pose sequence, or joint motion,
 use `synthesize_planar_mechanism` before building final geometry. Read
-`docs/sdk/common/43_planar_synthesis.md`. Keep every closing joint, apply the optimized
-frames, and check actual mesh clearance along the saved motion. Reuse the solution for
-mesh-only edits.
+`docs/sdk/common/43_planar_synthesis.md`. Keep every closing joint and apply the optimized
+frames. For both tools, check clearance with `planar_motion_states(...)`. It gives
+Chrono-solved poses during FCStd compilation. Reuse synthesis results for mesh-only edits.
 
 For explicit end-effector trajectories on open chains, read `docs/sdk/common/42_trajectory_synthesis.md`.
 For these tasks, replace the general preview-first order with:
@@ -254,7 +257,7 @@ For these tasks, replace the general preview-first order with:
 5. Fix reported failures without weakening requirements. Keep synthesis inputs unchanged
    during geometry-only repairs and recompile to verify the saved motion.
 
-Compile saves trajectory data for the viewer automatically. Keep full numerical paths in files.
+Compile saves accepted USDZ synthesis trajectories for the viewer. Keep full numerical paths in files.
 
 Use `read` for workspace text files, SDK docs, examples, and snippets. The SDK
 reference pages are the source for public signatures, defaults, coordinate rules,
