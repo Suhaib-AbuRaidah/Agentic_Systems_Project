@@ -91,6 +91,7 @@ Read only the reference that applies to your next task:
 - Read `docs/sdk/common/50_usdz_export.md` for USDZ output.
 - Read `docs/sdk/common/51_freecad_export.md` to select FCStd explicitly.
 - Read `docs/sdk/common/52_chrono_kinematics.md` to solve an exported FCStd.
+- For spur gears and racks, read `docs/sdk/common/53_gear_geometry.md`.
 - Read `docs/sdk/mesh/00_mesh_geometry.md` for mesh editing and solid builders.
 - Read `docs/sdk/mesh/10_profiles.md` for profiles and curve samples.
 - Read `docs/sdk/mesh/20_wires_and_sweeps.md` for wires, pipes, and sweeps.

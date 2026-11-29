@@ -50,8 +50,15 @@ class ControlPanel(QWidget):
         for widget in (self.play_button, self.step_button, reset, QLabel("Drive speed"), speed):
             playback.addWidget(widget)
         layout.addLayout(playback)
+        playback_mode = QHBoxLayout()
         self.time = QLabel()
-        layout.addWidget(self.time)
+        playback_mode.addWidget(self.time, 1)
+        loop = QCheckBox("Loop")
+        loop.setEnabled(len(session.steps) > 1)
+        loop.setToolTip("Repeat the stored motion in the same direction.")
+        loop.toggled.connect(self._set_loop)
+        playback_mode.addWidget(loop)
+        layout.addLayout(playback_mode)
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Joint", "DOF", "Position", "Limits"])
@@ -219,6 +226,10 @@ class ControlPanel(QWidget):
     def _set_speed(self, speed: float) -> None:
         self.session.speed = speed
 
+    def _set_loop(self, enabled: bool) -> None:
+        self.session.set_loop(enabled)
+        self.refresh()
+
     def _add_curve(self, curve: Trace | Target) -> None:
         self.items.append(curve)
         prefix = "Target · " if isinstance(curve, Target) else "Trace · "
@@ -274,9 +285,7 @@ class ControlPanel(QWidget):
         session = self.session
         self.play_button.setEnabled(len(session.steps) > 1)
         self.play_button.setText("Pause" if session.playing else "Play")
-        self.step_button.setEnabled(
-            len(session.steps) > 1 and session.cursor + 1 < len(session.steps)
-        )
+        self.step_button.setEnabled(session.next_index is not None)
         time = f"{session.valid['time']:.4f} s"
         if len(session.steps) == 1:
             time += " · No stored drives. Use the joint controls."

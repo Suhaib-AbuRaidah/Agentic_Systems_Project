@@ -68,14 +68,18 @@ class ViewerSession:
         self.steps = steps
         self.speed = speed
         self.playing = False
+        self.loop = False
         self.cursor = 0
-        self.clock = 0.0
+        self.pending_time = 0.0
         self.valid: dict[str, Any] = {}
+        self.first: dict[str, Any] | None = None
         self.diagnostic = ""
         self.residuals: dict[str, float] = {}
         self.targets = [Target(**item) for item in targets]
         self.traces: list[Trace] = []
-        if not self._attempt(*steps[0]):
+        if self._attempt(*steps[0]):
+            self.first = self.valid
+        else:
             failure, residuals = self.diagnostic, self.residuals
             engine.reset()
             if not self._attempt(0.0, {}):
@@ -86,10 +90,12 @@ class ViewerSession:
             self.add_trace(target.body, tuple(target.point), target=target)
 
     def _attempt(
-        self, instant: float, commands: dict[str, float], *, from_reference: bool = False
+        self, instant: float, commands: dict[str, float], *, restart: dict[str, float] | None = None
     ) -> bool:
         old_links = self.engine.temporary.copy()
-        previous = {} if from_reference else self.valid.get("positions", {})
+        previous = self.valid.get("positions", {}) if restart is None else restart
+        if restart is not None:
+            self.engine.winding = restart.copy()
         # A failed continuation must leave both the pose and the traces at the last accepted step.
         staged: list[tuple[Trace, Point, Point]] = []
 
@@ -101,7 +107,7 @@ class ViewerSession:
                 instant,
                 commands,
                 previous,
-                on_substep=capture if self.traces and not from_reference else None,
+                on_substep=capture if self.traces and restart is None else None,
             )
         except (ValueError, RuntimeError) as exc:
             result = {"diagnostic": str(exc), "residuals": {}}
@@ -137,7 +143,7 @@ class ViewerSession:
 
     def set_position(self, key: str, position: float) -> bool:
         self.playing = False
-        self.clock = self.valid["time"]
+        self.pending_time = 0.0
         name, axis = key.rsplit(".", 1)
         limits = self.engine.data["joints"][name]["limits"].get(axis)
         self.residuals = {}
@@ -155,46 +161,85 @@ class ViewerSession:
 
     def reset(self) -> bool:
         self.playing = False
-        self.engine.reset()
-        if not self._attempt(*self.steps[0], from_reference=True):
+        self.pending_time = 0.0
+        return self._restart()
+
+    def _restart(self, *, looping: bool = False) -> bool:
+        first = self.first
+        closed = (
+            looping
+            and first is not None
+            and all(
+                np.allclose(pose, self.valid["matrices"][name], atol=1e-7, rtol=0)
+                for name, pose in first["matrices"].items()
+            )
+        )
+        if not closed:
+            self.engine.reset()
+        # A closed cycle can rebase angular winding to the stored limits without moving bodies.
+        positions = first["positions"] if closed and first is not None else {}
+        if not self._attempt(*self.steps[0], restart=positions):
             return False
-        self.cursor, self.clock = 0, 0.0
-        for trace in self.traces:
-            if trace.points:
-                trace.points.append(None)
+        self.cursor = 0
+        if not closed:
+            self.first = self.valid
+            for trace in self.traces:
+                if trace.points:
+                    trace.points.append(None)
         self._record()
         return True
 
-    def _step(self) -> bool:
-        if self.cursor + 1 >= len(self.steps):
+    @property
+    def next_index(self) -> int | None:
+        if len(self.steps) <= 1:
+            return None
+        if self.cursor + 1 < len(self.steps):
+            return self.cursor + 1
+        return 0 if self.loop else None
+
+    def set_loop(self, enabled: bool) -> None:
+        self.loop = enabled
+        if self.next_index is None:
             self.playing = False
+
+    def _step(self, index: int) -> bool:
+        if index == 0 and self.cursor >= 0:
+            return self._restart(looping=True)
+        if not self._attempt(*self.steps[index]):
             return False
-        step = self.steps[self.cursor + 1]
-        if not self._attempt(*step):
-            return False
-        self.cursor += 1
+        self.cursor = index
+        if index == 0:
+            self.first = self.valid
         self._record()
-        if self.cursor == len(self.steps) - 1:
+        if self.next_index is None:
             self.playing = False
         return True
 
     def step(self) -> None:
         self.playing = False
-        self._step()
-        self.clock = self.valid["time"]
+        self.pending_time = 0.0
+        if (index := self.next_index) is not None:
+            self._step(index)
 
     def play(self) -> None:
-        if len(self.steps) > 1 and (self.cursor < len(self.steps) - 1 or self.reset()):
-            self.clock = self.valid["time"]
+        if len(self.steps) > 1 and (self.next_index is not None or self.reset()):
+            self.pending_time = 0.0
             self.playing = True
 
     def tick(self, dt: float) -> None:
-        if self.playing:
-            self.clock += dt * self.speed
-            for _ in range(24):
-                if not self.playing or self.steps[self.cursor + 1][0] > self.clock:
-                    break
-                self._step()
+        if not self.playing:
+            return
+        self.pending_time += dt * self.speed
+        for _ in range(24):
+            index = self.next_index
+            if not self.playing or index is None:
+                break
+            delay = self.steps[index][0] - self.valid["time"] if index else 0.0
+            if delay > self.pending_time:
+                break
+            self.pending_time -= delay
+            if not self._step(index):
+                break
 
     def add_trace(self, body: str, point: Point, *, target: Target | None = None) -> Trace:
         if body not in self.engine.bodies or not all(math.isfinite(value) for value in point):

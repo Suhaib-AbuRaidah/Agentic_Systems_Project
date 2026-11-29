@@ -47,9 +47,10 @@ uv run --no-sync python Project_extra_tools/freecad_chrono/view.py runs/<run-id>
 The launcher also accepts an SDK-exported FCStd path. It reopens the file, attaches
 Chrono's Irrlicht window to the reconstructed assembly, and runs position solves as the stored
 independent drives advance. FreeCAD tessellates the saved CAD geometry for display only.
-The same bodies carry the meshes and participate in joints and mates. The PySide6 controls
-open beside the viewport. PySide6 is installed separately from the compiler and the existing
-Irrlicht viewer needs no rebuild.
+The same bodies carry the meshes and participate in joints and mates. On Linux with X11
+or XWayland, the controls and Irrlicht viewport share one window with a resizable divider.
+Other window backends use separate windows. PySide6 is installed separately from the
+compiler and the existing Irrlicht viewer needs no rebuild.
 
 Select a joint DOF and use the slider or enter a position in radians or metres. The selected DOF
 is commanded temporarily while Chrono determines the other positions. Infeasible commands
@@ -58,8 +59,11 @@ residuals in the panel. The numeric field allows positions beyond the slider's c
 for joints with no saved limits.
 
 **Play** runs the stored drives once. **Step** advances one scheduled position, **Reset** returns
-to the first position, and **Drive speed** sets the clock multiplier. Exports without drives
-open in their solved reference configuration and can be positioned manually.
+to the first position, and **Drive speed** sets the clock multiplier. Enable **Loop**
+to repeat the trajectory forward. A closed cycle, such as a full CAM revolution, continues
+at the seam without resetting the bodies. A trajectory with different end poses restarts at
+its first pose and starts a new trace segment. Exports without drives open in their solved
+reference configuration and can be positioned manually.
 Drag in the viewport to orbit or pan, use the wheel to zoom, and press **Space** to play or pause.
 Press **I** to open the native settings and enable **Draw link frames** or **Draw COMs**.
 Press **U** to open the live system explorer and **Esc** to close the window.

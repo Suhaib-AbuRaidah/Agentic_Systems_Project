@@ -149,8 +149,8 @@ def view(assets: Path, speed: float, *, show_paths: bool = False) -> None:
     ch.__path__.append(str(library / "pychrono"))
     sys.path.insert(0, str(library / "panel"))
     from pychrono import irrlicht as irr  # pyright: ignore[reportMissingImports]
-    from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtWidgets import QApplication, QSplitter, QWidget
     from view_panel import ControlPanel
     from view_session import ViewerSession
 
@@ -159,13 +159,19 @@ def view(assets: Path, speed: float, *, show_paths: bool = False) -> None:
     steps = json.loads((assets / "commands.json").read_text(encoding="utf-8"))
     targets = json.loads((assets / "targets.json").read_text(encoding="utf-8"))
     session = ViewerSession(engine, steps, targets, speed)
-    app = QApplication([])
+    # Irrlicht uses X11, including on Wayland desktops that provide XWayland.
+    app = QApplication(
+        ["articraft-chrono", "-platform", "xcb"]
+        if sys.platform == "linux" and os.environ.get("DISPLAY")
+        else ["articraft-chrono"]
+    )
     screen = app.primaryScreen().availableGeometry()
     width = min(960, max(400, screen.width() - 600))
     viewer = irr.ChVisualSystemIrrlicht()
     viewer.AttachSystem(engine.system)
     viewer.SetWindowSize(width, min(700, screen.height()))
-    viewer.SetWindowTitle(f"Articraft Chrono - {scene['label']}")
+    title = f"Articraft Chrono - {scene['label']}"
+    viewer.SetWindowTitle(title)
     viewer.SetCameraVertical(ch.CameraVerticalDir_Z)
     viewer.Initialize()
     viewer.AddLightDirectional(
@@ -183,8 +189,29 @@ def view(assets: Path, speed: float, *, show_paths: bool = False) -> None:
         ch.ChVector3d(x, y, z),
     )
     panel = ControlPanel(session, scene["label"], size)
-    panel.move(screen.left() + min(width, max(0, screen.width() - panel.width())), screen.top())
-    panel.show()
+    viewport = None
+    if sys.platform == "linux" and app.platformName() == "xcb":
+        from view_x11 import embed_irrlicht
+
+        viewport = embed_irrlicht(viewer.GetVideoDriver())
+    if viewport is not None:
+        window = QSplitter(Qt.Orientation.Horizontal)
+        window.setWindowTitle(title)
+        window.setChildrenCollapsible(False)
+        container = QWidget.createWindowContainer(viewport, window)
+        container.setMinimumSize(240, 240)
+        container.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        window.addWidget(container)
+        window.addWidget(panel)
+        window.setStretchFactor(0, 1)
+        width = min(1500, screen.width())
+        window.resize(width, min(800, screen.height()))
+        window.setSizes([width - 540, 540])
+    else:
+        print("Native viewport embedding is unavailable. Opening separate windows.", flush=True)
+        window = panel
+        panel.move(screen.left() + min(width, max(0, screen.width() - panel.width())), screen.top())
+    window.show()
     last_tick = time.monotonic()
 
     def frame() -> None:
@@ -207,7 +234,7 @@ def view(assets: Path, speed: float, *, show_paths: bool = False) -> None:
         _draw_trajectories(viewer, session, ch, irr, size)
         viewer.EndScene()
 
-    timer = QTimer(panel)
+    timer = QTimer(window)
     timer.timeout.connect(frame)
     timer.start(16)
     try:

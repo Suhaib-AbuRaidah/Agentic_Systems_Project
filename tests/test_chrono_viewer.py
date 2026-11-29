@@ -141,6 +141,43 @@ assert trace.points and trace.latest is None
 assert deviation((0.5, 3, 4), [(0, 0, 0), (1, 0, 0)], planar=True) == 3.0
 assert deviation((0.5, 3, 4), [(0, 0, 0), (1, 0, 0)], planar=False) == 5.0
 
+assert session.reset()
+session.clear(trace)
+session.set_loop(True)
+session.play()
+session.tick(0.625)
+assert session.playing and session.valid["time"] == 0 and None in trace.points
+# Carry the unspent time into the next forward pass.
+session.tick(0.125)
+assert session.valid["time"] == 0.5
+assert math.isclose(session.valid["positions"]["output.rotZ"], -0.4, abs_tol=1e-10)
+session.set_loop(False)
+session.tick(0.25)
+assert not session.playing and session.valid["time"] == 1
+assert session.next_index is None
+
+engine.data["joints"]["output"]["limits"].clear()
+engine.data["joints"]["input"]["limits"]["rotZ"] = [0, math.tau]
+engine.reset()
+rotations = [(i / 16, {"input.rotZ": math.tau * i / 16}) for i in range(17)]
+periodic = ViewerSession(engine, rotations, [], 1)
+rotation_trace = periodic.add_trace("wheel", (0.01, 0, 0))
+reset_engine = engine.reset
+def prohibit_reset():
+    raise AssertionError("A closed cycle should not reset the bodies")
+engine.reset = prohibit_reset
+periodic.set_loop(True)
+periodic.play()
+for _ in range(2):
+    for i in range(1, 17):
+        periodic.tick(1 / 16)
+        assert periodic.playing and not periodic.diagnostic
+        target = math.tau * (i % 16) / 16
+        assert math.isclose(periodic.valid["positions"]["input.rotZ"], target, abs_tol=1e-9)
+assert None not in rotation_trace.points
+
+engine.reset = reset_engine
+engine.data["joints"]["input"]["limits"].clear()
 engine.reset()
 undriven = ViewerSession(engine, [(0, {})], [], 1)
 undriven.play()
