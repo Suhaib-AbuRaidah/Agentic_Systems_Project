@@ -48,6 +48,9 @@ dependencies = [
 Repository = "https://github.com/mattzh72/articraft"
 Issues = "https://github.com/mattzh72/articraft/issues"
 
+[project.optional-dependencies]
+gui = ["PySide6-Essentials==6.8.3"]
+
 [dependency-groups]
 sim = [
     # MjSpec, which the translator builds models with, is stable since 3.3.

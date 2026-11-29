@@ -18,7 +18,7 @@ from articraft.tui import print_settings_error, replay_run, run_live
 from articraft.viewer import load_viewer_run, serve_viewer
 
 cli = typer.Typer(help="Generate articulated objects with articraft.", add_completion=False)
-COMMANDS = {"generate", "replay", "view", "simulate", "texture"}
+COMMANDS = {"generate", "gui", "replay", "view", "simulate", "texture"}
 
 
 @cli.command()
@@ -99,6 +99,28 @@ def generate(
             _print_result(result)
     except (OSError, ValueError) as exc:
         typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+
+
+@cli.command()
+def gui(
+    output_dir: Path | None = typer.Option(None, "--output-dir", help="Run output directory."),
+) -> None:
+    """Open the Articraft desktop application."""
+    try:
+        from articraft.gui import run_gui
+    except ModuleNotFoundError as exc:
+        if exc.name != "PySide6":
+            raise
+        typer.echo(
+            "Run uv run --extra gui articraft gui to install and open the desktop app.", err=True
+        )
+        raise typer.Exit(1) from None
+
+    try:
+        raise typer.Exit(run_gui(get_settings(), output_dir=output_dir))
+    except ValidationError as exc:
+        _report_settings_error(exc)
         raise typer.Exit(1) from None
 
 

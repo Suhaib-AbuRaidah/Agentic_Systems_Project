@@ -111,20 +111,10 @@ class ChronoKinematics:
         return self._simulate_times([end * index / (samples - 1) for index in range(samples)])
 
     def _simulate_times(self, times: Sequence[float]) -> tuple[KinematicSample, ...]:
-        drives = self._model["drives"]
         requested = set(times)
-        knots = {
-            drive["duration"] * (index / (len(drive["waypoints"]) - 1))
-            for drive in drives
-            for index in range(1, len(drive["waypoints"]) - 1)
-        }
-        steps = [
-            (time, {d["axis"]: _drive_position(d, time) for d in drives})
-            for time in sorted(requested | {time for time in knots if time < times[-1]})
-        ]
         return tuple(
             _sample(result)
-            for result in self._solve(steps)
+            for result in self._solve(_drive_steps(self._model["drives"], times))
             if result["time"] in requested or result.get("diagnostic")
         )
 
@@ -161,6 +151,20 @@ class ChronoKinematics:
             )
             _run_native(self._python, "_chrono_worker.py", request, response)
             return json.loads(response.read_text(encoding="utf-8"))
+
+
+def _drive_steps(
+    drives: Sequence[dict[str, Any]], times: Sequence[float]
+) -> list[tuple[float, dict[str, float]]]:
+    knots = {
+        drive["duration"] * (index / (len(drive["waypoints"]) - 1))
+        for drive in drives
+        for index in range(1, len(drive["waypoints"]) - 1)
+    }
+    return [
+        (time, {drive["axis"]: _drive_position(drive, time) for drive in drives})
+        for time in sorted(set(times) | {time for time in knots if time < times[-1]})
+    ]
 
 
 def _drive_position(drive: dict[str, Any], time: float) -> float:

@@ -6,8 +6,7 @@ import json
 import os
 import sys
 import time
-from bisect import bisect_right
-from itertools import cycle
+from itertools import cycle, groupby, pairwise
 from pathlib import Path
 from typing import Any
 
@@ -61,17 +60,13 @@ def extract(source: Path, assets: Path) -> None:
         app.closeDocument(document.Name)
 
 
-def play(assets: Path, speed: float) -> None:
+def _build_system(assets: Path, *, show_paths: bool = False) -> tuple[Any, dict[str, Any]]:
     import pychrono as ch  # pyright: ignore[reportMissingImports]
+    from _chrono_worker import _Assembly  # pyright: ignore[reportMissingImports]
 
-    # The viewer bindings share the installed core without living in its package directory.
-    ch.__path__.append(str(Path(os.environ["ARTICRAFT_CHRONO_VIEWER_LIB"]) / "pychrono"))
-    from pychrono.irrlicht import ChVisualSystemIrrlicht  # pyright: ignore[reportMissingImports]
-
-    ch.SetChronoDataPath(str(Path(sys.prefix) / "share" / "chrono" / "data") + "/")
-    scene = json.loads((assets / "scene.json").read_text())
-    frames = json.loads((assets / "motion.json").read_text())
-    times = [frame["time"] for frame in frames]
+    scene = json.loads((assets / "scene.json").read_text(encoding="utf-8"))
+    data = json.loads((assets / "mechanism.json").read_text(encoding="utf-8"))
+    engine = _Assembly(data, None)
     colors = cycle(
         [
             (0.53, 0.59, 0.66),
@@ -81,8 +76,6 @@ def play(assets: Path, speed: float) -> None:
             (0.79, 0.39, 0.30),
         ]
     )
-    system = ch.ChSystemNSC()
-    bodies = {}
     for name, filename in scene["meshes"].items():
         mesh = ch.ChTriangleMeshConnected()
         if not mesh.LoadWavefrontMesh(str(assets / filename), False, False):
@@ -96,25 +89,82 @@ def play(assets: Path, speed: float) -> None:
         material.SetAmbientColor(ch.ChColor(*color))
         material.SetSpecularColor(ch.ChColor(0.10, 0.10, 0.10))
         shape.AddMaterial(material)
-        body = ch.ChBody()
-        body.SetName(name)
-        body.SetFixed(True)
-        body.EnableCollision(False)
-        body.AddVisualShape(shape)
-        system.AddBody(body)
-        bodies[name] = body
+        engine.bodies[name].AddVisualShape(shape)
+    if show_paths:
+        for _, line, cam, *_ in engine.paths:
+            shape = ch.ChVisualShapeLine()
+            shape.SetLineGeometry(line)
+            shape.SetColor(ch.ChColor(1.0, 0.85, 0.15))
+            shape.SetNumRenderPoints(257)
+            cam.AddVisualShape(shape)
+    return engine, scene
 
-    def show(frame: dict[str, Any]) -> None:
-        for name, body in bodies.items():
-            pose = frame["poses"][name]
-            body.SetPos(ch.ChVector3d(*pose["position"]))
-            body.SetRot(ch.ChQuaterniond(*pose["rotation"]))
-        system.SetChTime(frame["time"])
 
-    show(frames[0])
-    viewer = ChVisualSystemIrrlicht()
-    viewer.AttachSystem(system)
-    viewer.SetWindowSize(960, 700)
+def _draw_trajectories(viewer: Any, session: Any, ch: Any, irr: Any, size: float) -> None:
+    trace_color = ch.ChColor(0.2, 0.9, 1.0)
+    target_color = ch.ChColor(1.0, 0.48, 0.25)
+    for trace in session.traces:
+        if not trace.visible:
+            continue
+        for has_point, segment in groupby(trace.points, key=lambda point: point is not None):
+            if not has_point:
+                continue
+            points = ch.vector_ChVector3d()
+            for point in segment:
+                points.append(ch.ChVector3d(*point))
+            irr.drawPolyline(viewer, points, trace_color)
+        if trace.points and trace.points[-1] is not None:
+            point = ch.ChVector3d(*trace.points[-1])
+            for direction in ((size, 0, 0), (0, size, 0), (0, 0, size)):
+                axis = ch.ChVector3d(*direction) * 0.006
+                irr.drawSegment(viewer, point - axis, point + axis, trace_color)
+    for target in session.targets:
+        if not target.visible or not target.points:
+            continue
+        base = session.engine.bodies[target.base] if target.base is not None else None
+        points = [
+            base.TransformPointLocalToParent(ch.ChVector3d(*point))
+            if base is not None
+            else ch.ChVector3d(*point)
+            for point in target.points
+        ]
+        # Leave gaps so a coincident solved trace is still visible.
+        pieces = max(1, 12 // max(1, len(points) - 1))
+        for a, b in pairwise(points):
+            delta = (b - a) * (1 / pieces)
+            for piece in range(pieces):
+                irr.drawSegment(viewer, a + delta * piece, a + delta * (piece + 0.55), target_color)
+        if len(points) == 1:
+            point = points[0]
+            for direction in ((size, 0, 0), (0, size, 0), (0, 0, size)):
+                axis = ch.ChVector3d(*direction) * 0.004
+                irr.drawSegment(viewer, point - axis, point + axis, target_color)
+
+
+def view(assets: Path, speed: float, *, show_paths: bool = False) -> None:
+    import pychrono as ch  # pyright: ignore[reportMissingImports]
+
+    # The viewer bindings share the installed core without living in its package directory.
+    library = Path(os.environ["ARTICRAFT_CHRONO_VIEWER_LIB"])
+    ch.__path__.append(str(library / "pychrono"))
+    sys.path.insert(0, str(library / "panel"))
+    from pychrono import irrlicht as irr  # pyright: ignore[reportMissingImports]
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+    from view_panel import ControlPanel
+    from view_session import ViewerSession
+
+    ch.SetChronoDataPath(str(Path(sys.prefix) / "share" / "chrono" / "data") + "/")
+    engine, scene = _build_system(assets, show_paths=show_paths)
+    steps = json.loads((assets / "commands.json").read_text(encoding="utf-8"))
+    targets = json.loads((assets / "targets.json").read_text(encoding="utf-8"))
+    session = ViewerSession(engine, steps, targets, speed)
+    app = QApplication([])
+    screen = app.primaryScreen().availableGeometry()
+    width = min(960, max(400, screen.width() - 600))
+    viewer = irr.ChVisualSystemIrrlicht()
+    viewer.AttachSystem(engine.system)
+    viewer.SetWindowSize(width, min(700, screen.height()))
     viewer.SetWindowTitle(f"Articraft Chrono - {scene['label']}")
     viewer.SetCameraVertical(ch.CameraVerticalDir_Z)
     viewer.Initialize()
@@ -127,29 +177,56 @@ def play(assets: Path, speed: float) -> None:
     )
     x, y, z = scene["center"]
     size = scene["size"]
+    viewer.SetSymbolScale(0.06 * size)
     viewer.AddCamera(
         ch.ChVector3d(x + 0.50 * size, y - 0.64 * size, z + 0.78 * size),
         ch.ChVector3d(x, y, z),
     )
-    start = time.monotonic()
-    previous = 0
-    while viewer.Run():
-        elapsed = ((time.monotonic() - start) * speed) % times[-1]
-        index = bisect_right(times, elapsed) - 1
-        if index != previous:
-            show(frames[index])
-            previous = index
+    panel = ControlPanel(session, scene["label"], size)
+    panel.move(screen.left() + min(width, max(0, screen.width() - panel.width())), screen.top())
+    panel.show()
+    last_tick = time.monotonic()
+
+    def frame() -> None:
+        nonlocal last_tick
+        if not viewer.Run():
+            app.quit()
+            return
+        if viewer.GetUtilityFlag():
+            viewer.SetUtilityFlag(False)
+            panel.toggle_play()
+        now = time.monotonic()
+        before = session.valid
+        playing = session.playing
+        session.tick(now - last_tick)
+        last_tick = now
+        if session.valid is not before or session.playing != playing:
+            panel.refresh()
         viewer.BeginScene()
         viewer.Render()
+        _draw_trajectories(viewer, session, ch, irr, size)
         viewer.EndScene()
-        time.sleep(1 / 60)
+
+    timer = QTimer(panel)
+    timer.timeout.connect(frame)
+    timer.start(16)
+    try:
+        app.exec()
+    finally:
+        timer.stop()
+        viewer.Quit()
 
 
 if __name__ == "__main__":
-    mode, first, second = sys.argv[1:]
+    mode, first, second, *extra = sys.argv[1:]
     if mode == "extract":
         extract(Path(first), Path(second))
-    elif mode == "play":
-        play(Path(first), float(second))
+    elif mode == "view":
+        worker_dir, *flags = extra
+        sys.path.insert(0, worker_dir)
+        try:
+            view(Path(first), float(second), show_paths="--show-paths" in flags)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     else:
         raise ValueError(f"Unknown native viewer mode {mode!r}")

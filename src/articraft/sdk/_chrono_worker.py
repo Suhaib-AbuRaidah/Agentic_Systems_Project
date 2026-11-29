@@ -129,11 +129,10 @@ class _Assembly:
             body.SetFixed(name is None or name in fixed)
             body.EnableCollision(False)
             if name is not None:
-                initial = _frame(
-                    (seed or {}).get("poses", {}).get(name, data["bodies"][name]["pose"])
+                body.SetName(name)
+                self._set_pose(
+                    body, (seed or {}).get("poses", {}).get(name, data["bodies"][name]["pose"])
                 )
-                body.SetPos(initial.GetPos())
-                body.SetRot(initial.GetRot())
             self.system.AddBody(body)
             self.bodies[name] = body
 
@@ -147,6 +146,7 @@ class _Assembly:
             link = None
             if len(axes) < 6 and not (b0.IsFixed() and b1.IsFixed()):
                 link = ch.ChLinkMateGeneric(*(axis not in axes for axis in _AXES))
+                link.SetName(name)
                 link.Initialize(b1, b0, True, f1, f0)
                 self.system.AddLink(link)
             self.joints[name] = b0, b1, f0, f1
@@ -155,6 +155,7 @@ class _Assembly:
             tip = _vector(path["tip"])
             cam, follower = self.bodies[path["cam"]], self.bodies[path["follower"]]
             link = ch.ChLinkLockPointSpline()
+            link.SetName(path["name"])
             link.Initialize(follower, cam, True, ch.ChFramed(tip, ch.QUNIT), ch.ChFramed())
             link.SetTrajectory(line)
             link.SetTolerance(1e-10)
@@ -162,6 +163,17 @@ class _Assembly:
                 self.system.AddLink(link)
             samples = np.array([_array(line.Evaluate(i / 64)) for i in range(65)])
             self.paths.append((path["name"], line, cam, follower, tip, samples, path["closed"]))
+
+    @staticmethod
+    def _set_pose(body: Any, pose: dict[str, Any]) -> None:
+        frame = _frame(pose)
+        body.SetPos(frame.GetPos())
+        body.SetRot(frame.GetRot())
+
+    def reset(self) -> None:
+        for name, spec in self.data["bodies"].items():
+            self._set_pose(self.bodies[name], spec["pose"])
+        self.winding.clear()
 
     def _relative(self, name: str) -> Any:
         b0, b1, f0, f1 = self.joints[name]
@@ -197,6 +209,7 @@ class _Assembly:
             motor = ch.ChLinkMotorLinearPosition()
             motor.SetGuideConstraint(ch.ChLinkMotorLinear.GuideConstraint_FREE)
             motor.SetMotionFunction(fn)
+        motor.SetName(key)
         motor.Initialize(b1, b0, True, f1 * align, f0 * align)
         self.system.AddLink(motor)
         self.temporary.append((motor, fn))
@@ -339,15 +352,17 @@ class _Assembly:
             "matrices": matrices,
         }
 
-
-def _solve(request: dict[str, Any]) -> list[dict[str, Any]]:
-    engine = _Assembly(request["model"], request["seed"])
-    out = []
-    previous = request["seed"]["positions"] if request["seed"] else {}
-    for time, commands in request["steps"]:
+    def advance(
+        self,
+        time: float,
+        commands: dict[str, float],
+        previous: dict[str, float],
+        *,
+        on_substep: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
         start = {key: previous.get(key, 0.0) for key in commands}
         changes = {key: abs(value - start[key]) for key, value in commands.items()}
-        for a, b, gain, _ in engine._couplings(commands):
+        for a, b, gain, _ in self._couplings(commands):
             if a in changes and b not in commands:
                 changes[b] = abs(gain) * changes[a]
         count = max(
@@ -362,11 +377,20 @@ def _solve(request: dict[str, Any]) -> list[dict[str, Any]]:
                 key: start[key] + (value - start[key]) * index / count
                 for key, value in commands.items()
             }
-            result = engine.assemble(targets, time)
+            result = self.assemble(targets, time)
             if result.get("diagnostic"):
-                break
-        else:
-            result = engine.assemble(commands, time)
+                return result
+            if on_substep is not None:
+                on_substep()
+        return self.assemble(commands, time)
+
+
+def _solve(request: dict[str, Any]) -> list[dict[str, Any]]:
+    engine = _Assembly(request["model"], request["seed"])
+    out = []
+    previous = request["seed"]["positions"] if request["seed"] else {}
+    for time, commands in request["steps"]:
+        result = engine.advance(time, commands, previous)
         out.append(result)
         if result.get("diagnostic"):
             break

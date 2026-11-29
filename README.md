@@ -41,6 +41,21 @@ You need Python 3.11 or later, [uv](https://docs.astral.sh/uv/), and an OpenAI A
 
    Use the viewer to inspect each version and move its joints.
 
+## Desktop app
+
+```shell
+uv run --extra gui articraft gui
+```
+
+Enter a prompt, attach an optional image, and select a provider, model, and artifact format.
+The app uses the same `.env` settings and run directory as the CLI. Use `--output-dir` to
+open a different run directory. Expand a tool or compiler card to read its feedback and logs.
+Cancellation keeps the window responsive while any active compile finishes.
+
+Select a past run to read its conversation, open its folder, or launch its viewer. USDZ opens
+the existing browser viewer. FCStd opens the standalone Chrono viewer from an Articraft
+checkout with its native dependencies installed. [Chrono viewer setup](Project_extra_tools/freecad_chrono/README.md#watch-an-sdk-export-in-chrono)
+
 ## Use a reference image
 
 Pass one local image when you want Articraft to reconstruct an object:

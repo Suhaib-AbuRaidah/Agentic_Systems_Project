@@ -1,4 +1,4 @@
-"""Play the solved motion of an Articraft FCStd in Chrono's native viewer."""
+"""Solve and inspect an Articraft FCStd in Chrono's native viewer."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from scipy.spatial.transform import Rotation
-
 from articraft.agent.record import Record
-from articraft.sdk.chrono import ChronoKinematics
+from articraft.sdk import chrono
 from articraft.sdk.errors import SDKError
+from articraft.sdk.freecad_export import _native_python
+from articraft.sdk.freecad_export import _run_native as _run_sdk_native
 
 
 def _fcstd(source: Path) -> Path:
@@ -38,7 +38,7 @@ def _run_native(runtime: str, mode: str, *args: str | Path) -> None:
     library = str(prefix / "lib")
     env["PYTHONPATH"] = os.pathsep.join(filter(None, (library, env.get("PYTHONPATH"))))
     libraries = [library, env.get("LD_LIBRARY_PATH")]
-    if mode == "play":
+    if mode == "view":
         viewer = str(opt / "articraft-chrono-viewer" / "lib")
         env["ARTICRAFT_CHRONO_VIEWER_LIB"] = viewer
         libraries.insert(0, viewer)
@@ -47,11 +47,30 @@ def _run_native(runtime: str, mode: str, *args: str | Path) -> None:
     subprocess.run([str(python), str(worker), mode, *map(str, args)], env=env, check=True)
 
 
+def _prepare(source: Path, assets: Path, samples: int) -> None:
+    model = assets / "mechanism.json"
+    _run_sdk_native(
+        _native_python("freecad", None), "_freecad_worker.py", "--recover", source, model
+    )
+    drives = json.loads(model.read_text(encoding="utf-8"))["drives"]
+    times = [0.0]
+    if drives:
+        duration = max(drive["duration"] for drive in drives)
+        times = [duration * index / (samples - 1) for index in range(samples)]
+    # Only independent commands cross into the viewer. Its own Chrono system solves each pose.
+    (assets / "commands.json").write_text(
+        json.dumps(chrono._drive_steps(drives, times), allow_nan=False), encoding="utf-8"
+    )
+    _run_native("freecad", "extract", source, assets)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="FCStd artifact or Articraft run directory")
-    parser.add_argument("--samples", type=int, default=361)
-    parser.add_argument("--speed", type=float, default=0.25, help="Playback speed multiplier")
+    parser.add_argument("--samples", type=int, default=361, help="Position solves per drive cycle")
+    parser.add_argument("--speed", type=float, default=0.25, help="Drive clock speed multiplier")
+    parser.add_argument("--show-paths", action="store_true", help="Draw the path mate curves")
+    parser.add_argument("--targets", type=Path, help="Use saved target trajectory JSON")
     args = parser.parse_args()
     if args.samples < 2:
         parser.error("--samples must be at least 2")
@@ -64,35 +83,44 @@ def main() -> int:
         parser.error(
             "Install the viewer with bash Project_extra_tools/freecad_chrono/install_viewer.sh"
         )
+    if not (viewer.parent.parent / "panel" / "PySide6").is_dir():
+        parser.error(
+            "Install the control panel with uv pip install --target "
+            f"{viewer.parent.parent / 'panel'} PySide6-Essentials==6.8.3"
+        )
 
     try:
-        source = _fcstd(args.source)
-        print(f"Solving {source.name} with Chrono", flush=True)
-        frames = []
-        for sample in ChronoKinematics(source).simulate(samples=args.samples):
-            if sample.state is None:
-                raise ValueError(
-                    f"Chrono failed at {sample.time:.6g} s: {sample.diagnostic}\n"
-                    f"Residuals: {sample.residuals}"
-                )
-            poses = {}
-            for name in sample.state.body_poses:
-                matrix = sample.state.matrix(name)
-                poses[name] = {
-                    "position": matrix[:3, 3].tolist(),
-                    "rotation": Rotation.from_matrix(matrix[:3, :3])
-                    .as_quat(scalar_first=True)
-                    .tolist(),
-                }
-            frames.append({"time": sample.time, "poses": poses})
-        if len(frames) < 2:
-            raise ValueError("The FCStd has no stored drive to play")
+        from view_targets import load_targets
+
+        selected = args.source.expanduser().resolve()
+        source = _fcstd(selected)
+        run = selected if selected.is_dir() else None
+        if run is None:
+            run = next(
+                (parent for parent in source.parents if (parent / "record.json").is_file()), None
+            )
+            if run is not None:
+                record = Record.load(run / "record.json")
+                if record.status != "success" or not record.result or run / record.result != source:
+                    run = None
         with TemporaryDirectory(prefix="articraft-chrono-viewer-") as temporary:
             assets = Path(temporary)
-            (assets / "motion.json").write_text(json.dumps(frames), encoding="utf-8")
-            _run_native("freecad", "extract", source, assets)
-            print(f"Opening Chrono Irrlicht with {len(frames)} solved poses", flush=True)
-            _run_native("chrono", "play", assets, str(args.speed))
+            _prepare(source, assets, args.samples)
+            model = json.loads((assets / "mechanism.json").read_text())
+            try:
+                targets = load_targets(source, run, model, args.targets)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                if args.targets is not None:
+                    raise ValueError(
+                        f"Invalid trajectory targets in {args.targets}: {exc}"
+                    ) from exc
+                print(f"Saved targets unavailable: {exc}", file=sys.stderr)
+                targets = []
+            (assets / "targets.json").write_text(json.dumps(targets, allow_nan=False))
+            worker = Path(chrono.__file__).resolve().parent
+            print(f"Opening {source.name} in Chrono Irrlicht", flush=True)
+            flags = ["--show-paths"] if args.show_paths else []
+            _run_native("chrono", "view", assets, str(args.speed), worker, *flags)
     except (OSError, SDKError, ValueError, subprocess.CalledProcessError) as exc:
         print(exc, file=sys.stderr)
         return 1

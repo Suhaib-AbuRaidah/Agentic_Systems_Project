@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import runpy
+import subprocess
 import sys
 from pathlib import Path
 
@@ -9,7 +12,8 @@ import pytest
 from build123d import Box, Pos
 
 from articraft.agent.record import Record
-from articraft.sdk import WORLD, RigidBodyAssembly
+from articraft.sdk import WORLD, JointDOF, RigidBodyAssembly
+from articraft.sdk import chrono as chrono_sdk
 from articraft.sdk.freecad_export import export_freecad
 
 EXTRA_TOOLS = Path(__file__).resolve().parents[1] / "Project_extra_tools" / "freecad_chrono"
@@ -49,3 +53,172 @@ def test_chrono_viewer_uses_published_artifact_and_body_local_metres(tmp_path: P
     assert tuple(max(axis) for axis in zip(*vertices, strict=True)) == pytest.approx(
         (0.04, 0.05, 0.06)
     )
+
+
+def test_viewer_moves_visual_bodies_with_live_constraints(tmp_path: Path) -> None:
+    opt = Path(sys.prefix) / "opt"
+    freecad, chrono = (opt / f"articraft-{runtime}" for runtime in ("freecad", "chrono"))
+    if not all((prefix / "bin" / "python").is_file() for prefix in (freecad, chrono)):
+        pytest.skip("The optional FreeCAD and Chrono runtimes are required")
+
+    model = RigidBodyAssembly("live_gears")
+    base, pinion, wheel = (model.rigid_body(name) for name in ("base", "pinion", "wheel"))
+    for body in (base, pinion, wheel):
+        body.add(Box(0.02, 0.02, 0.02), name="block")
+    model.joint("mount", WORLD.at(), base.at())
+    model.joint("input", base.at(), pinion.at(), dofs=(JointDOF("rotZ"),))
+    model.joint("output", base.at((0.04, 0, 0)), wheel.at(), dofs=(JointDOF("rotZ", (-1.0, 1.0)),))
+    model.mate("gears", "gear", "input", "output", ratio=-2)
+    model.drive("drive", "input", "rotZ", initial_position=0, final_position=0.4, duration=1)
+    artifact = export_freecad(model, tmp_path / "model.FCStd")
+
+    launcher = runpy.run_path(str(EXTRA_TOOLS / "view.py"))
+    launcher["_prepare"](artifact, tmp_path, 3)
+    steps = json.loads((tmp_path / "commands.json").read_text())
+    assert [time for time, _ in steps] == [0.0, 0.5, 1.0]
+    for (_, commands), position in zip(steps, (0.0, 0.2, 0.4), strict=True):
+        assert commands == {"input.rotZ": pytest.approx(position)}
+    worker_dir = Path(chrono_sdk.__file__).resolve().parent
+    result = subprocess.run(
+        [
+            str(chrono / "bin" / "python"),
+            "-c",
+            """
+import json
+import math
+import sys
+from pathlib import Path
+sys.path[:0] = sys.argv[1:3]
+from view_native import _build_system
+from view_session import ViewerSession, deviation
+
+assets = Path(sys.argv[3])
+engine, _ = _build_system(assets)
+wheel = engine.bodies["wheel"]
+assert not wheel.IsFixed()
+assert wheel.GetVisualModel().GetNumShapes() == 1
+steps = json.loads((assets / "commands.json").read_text())
+targets = [{
+    "name": "test target", "body": "wheel", "point": [0.01, 0, 0.01], "base": "base",
+    "points": [[0.04, 0, 0.01], [0.06, 0, 0.01]], "planar": False,
+}]
+session = ViewerSession(engine, steps, targets, 2)
+trace = session.traces[0]
+assert math.isclose(trace.latest, 0, abs_tol=1e-10)
+assert not session.playing
+session.step()
+assert session.valid["time"] == 0.5
+assert math.isclose(session.valid["positions"]["output.rotZ"], -0.4, abs_tol=1e-10)
+session.play()
+session.tick(0.3)
+assert not session.playing
+assert math.isclose(wheel.GetRot().e3, -math.sin(0.4), abs_tol=1e-10)
+assert math.isclose(trace.latest, 0.01 * math.sin(0.8), abs_tol=1e-10)
+point_count = len(trace.points)
+assert point_count > 3
+
+old_links = [int(link.this) for link, _ in engine.temporary]
+assert not session.set_position("input.rotZ", 0.7)
+assert "limit:output.rotZ" in session.diagnostic
+assert session.residuals["limit:output.rotZ"] > 0
+assert session.valid["time"] == engine.system.GetChTime() == 1
+assert math.isclose(wheel.GetRot().e3, -math.sin(0.4), abs_tol=1e-10)
+assert [int(link.this) for link, _ in engine.temporary] == old_links
+assert len(trace.points) == point_count
+assert session.set_position("input.rotZ", 0.25)
+assert not session.diagnostic
+assert math.isclose(wheel.GetRot().e3, -math.sin(0.25), abs_tol=1e-10)
+assert engine.system.GetNumLinks() >= 4
+assert engine.system.GetNumContacts() == 0
+assert session.reset()
+assert engine.bodies["wheel"] is wheel and session.valid["time"] == 0
+assert list(trace.points)[-2] is None
+session.clear(trace)
+assert not trace.points and trace.latest is None and session.targets[0].points
+assert session.set_position("input.rotZ", 0.2)
+session.clear(session.targets[0])
+assert trace.points and trace.latest is None
+assert deviation((0.5, 3, 4), [(0, 0, 0), (1, 0, 0)], planar=True) == 3.0
+assert deviation((0.5, 3, 4), [(0, 0, 0), (1, 0, 0)], planar=False) == 5.0
+
+engine.reset()
+undriven = ViewerSession(engine, [(0, {})], [], 1)
+undriven.play()
+assert not undriven.playing
+assert undriven.set_position("input.rotZ", -0.2)
+assert math.isclose(undriven.valid["positions"]["output.rotZ"], 0.4, abs_tol=1e-10)
+""",
+            str(EXTRA_TOOLS),
+            str(worker_dir),
+            str(tmp_path),
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+        env={**os.environ, "LD_LIBRARY_PATH": str(chrono / "lib")},
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_viewer_uses_saved_planar_and_spatial_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(EXTRA_TOOLS))
+    from view_targets import load_targets
+
+    source = tmp_path / "sample.FCStd"
+    model = {
+        "bodies": {
+            "base": {"pose": {"xyz": [2, 3, 4], "quaternion": [0, 0, 0, 1]}},
+            "tool": {"pose": {"xyz": [2, 3, 4.2], "quaternion": [0, 0, 0, 1]}},
+        },
+        "joints": {"hinge": {"parent": "base", "child": "tool"}},
+    }
+    workspace = tmp_path / "workspace"
+    output = workspace / "output"
+    output.mkdir(parents=True)
+    (tmp_path / "trajectory_request.json").write_text(
+        json.dumps({"kind": "cam", "task": "task.json", "output": "output"})
+    )
+    task = workspace / "task.json"
+    task.write_text(
+        json.dumps(
+            {"targets": [{"body": "tool", "point": "tip", "positions": [[10, 20], [10, 120]]}]}
+        )
+    )
+    (output / "result.json").write_text(
+        json.dumps(
+            {
+                "status": "success",
+                "task_digest": hashlib.sha256(task.read_bytes()).hexdigest(),
+                "mechanism": {
+                    "units": "mm",
+                    "joints": [{"id": "hinge", "a": ["base", "a"], "b": ["tool", "b"]}],
+                    "bodies": [
+                        {"id": "base", "ground": True, "pose": [10, 20, 1.5707963267948966]},
+                        {"id": "tool", "points": {"tip": {"xy": [50, 0]}}},
+                    ],
+                },
+            }
+        )
+    )
+    (target,) = load_targets(source, tmp_path, model, None)
+    assert target["planar"] and target["base"] == "base" and target["body"] == "tool"
+    assert target["point"] == [0.05, 0, 0]
+    assert target["points"][0] == pytest.approx([0, 0, 0.2])
+    assert target["points"][1] == pytest.approx([0.1, 0, 0.2])
+
+    preview = source.with_suffix(".trajectory.json")
+    preview.write_text(
+        json.dumps(
+            {
+                "base_body": "base",
+                "tcp": {"body": "tool", "xyz_m": [0, 0, 0.1]},
+                "target_positions_m": [[0, 0, 0.3], [0.1, 0.2, 0.4]],
+                "achieved_positions_m": [[99, 99, 99]],
+            }
+        )
+    )
+    (target,) = load_targets(source, tmp_path, model, None)
+    assert not target["planar"]
+    assert target["points"] == [[0, 0, 0.3], [0.1, 0.2, 0.4]]

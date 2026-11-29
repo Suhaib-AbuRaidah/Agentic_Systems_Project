@@ -40,13 +40,76 @@ The installer downloads the Irrlicht development and runtime packages into a tem
 
 ```bash
 bash Project_extra_tools/freecad_chrono/install_viewer.sh
+uv pip install --target .venv/opt/articraft-chrono-viewer/lib/panel PySide6-Essentials==6.8.3
 uv run --no-sync python Project_extra_tools/freecad_chrono/view.py runs/<run-id>
 ```
 
-The launcher also accepts an SDK-exported FCStd path. It solves the stored drives with the
-Articraft Chrono adapter and plays the resulting poses in Chrono's native Irrlicht window.
-FreeCAD tessellates the saved CAD geometry into temporary display meshes.
-Drag to orbit the mechanism. Use `--speed 1` for the original drive timing.
+The launcher also accepts an SDK-exported FCStd path. It reopens the file, attaches
+Chrono's Irrlicht window to the reconstructed assembly, and runs position solves as the stored
+independent drives advance. FreeCAD tessellates the saved CAD geometry for display only.
+The same bodies carry the meshes and participate in joints and mates. The PySide6 controls
+open beside the viewport. PySide6 is installed separately from the compiler and the existing
+Irrlicht viewer needs no rebuild.
+
+Select a joint DOF and use the slider or enter a position in radians or metres. The selected DOF
+is commanded temporarily while Chrono determines the other positions. Infeasible commands
+restore the last accepted configuration and leave the rejected command's diagnostics and
+residuals in the panel. The numeric field allows positions beyond the slider's current span
+for joints with no saved limits.
+
+**Play** runs the stored drives once. **Step** advances one scheduled position, **Reset** returns
+to the first position, and **Drive speed** sets the clock multiplier. Exports without drives
+open in their solved reference configuration and can be positioned manually.
+Drag in the viewport to orbit or pan, use the wheel to zoom, and press **Space** to play or pause.
+Press **I** to open the native settings and enable **Draw link frames** or **Draw COMs**.
+Press **U** to open the live system explorer and **Esc** to close the window.
+
+### Trajectories
+
+The viewer reads targets from the run's saved CAM or planar synthesis task and result. It
+also accepts a saved spatial verification preview, sample positions from a successful spatial
+waypoint task, or a target file passed with `--targets`. For a standalone FCStd, name the preview
+`<artifact>.trajectory.json` alongside the file or pass it explicitly.
+
+```json
+{
+  "base_body": "ground",
+  "tcp": {"body": "tool", "xyz_m": [0.02, 0, 0]},
+  "target_positions_m": [[0.1, 0, 0], [0.12, 0.03, 0.01], [0.15, 0.04, 0.02]]
+}
+```
+
+Target points are relative to `base_body` when supplied, or in world coordinates otherwise.
+The TCP point is relative to its body. Use a `targets` array of those objects for multiple targets.
+Saved equation-based spatial tasks require a preview with sampled positions.
+
+The viewport draws saved targets in dashed orange and live Chrono traces in cyan. Select a body
+and enter local XYZ coordinates in metres to add a trace. Select a trajectory to show, hide, or
+clear it individually. Clearing a trace discards its history and later motion keeps recording.
+Clearing a target removes its curve from the current session. The deviation display reports the
+current and peak distance to the nearest point on the target polyline. Planar targets use the
+target plane, while spatial targets use all three coordinates. `--show-paths` separately draws
+the mechanical path mates in yellow.
+
+### Chrono 10.0.0 interactivity
+
+| Capability | Installed Python bindings |
+| --- | --- |
+| Live system view | Irrlicht exposes `AttachSystem`, camera interaction, the system explorer, and body and link frame overlays. Its Space key toggles `GetUtilityFlag()`, which the viewer uses to pause the position-solve clock. |
+| Single-step and joint jog | Core PyChrono exposes position assembly and rotary and linear motor functions for programmatic commands. The bundled Irrlicht binding exposes `AddUserEventReceiver`, but its receiver cannot be instantiated or subclassed into a working callback, and native scrollbar and button handles have no Python widget methods. The PySide6 panel provides these inputs. |
+| Body manipulation | The camera and explorer are interactive. Constrained body dragging would require picking a body and turning the drag into a feasible independent position command. Contact-force dragging is outside position-only solving. |
+| VSG | The upstream VSG renderer provides camera controls, body and link frame visibility, ImGui panels, and C++ GUI and event extension points. The installed package has no `pychrono.vsg3d` module. |
+
+The official C++ four-bar demo writes a motor speed from a custom Irrlicht scrollbar callback.
+The Python motor demo configures motor functions from the script. The VSG paths demo attaches
+its renderer to a constrained system and follows the same render-loop pattern. These demos
+advance dynamics. The Articraft viewer calls only position assembly.
+[Irrlicht API](https://api.projectchrono.org/10.0.0/classchrono_1_1irrlicht_1_1_ch_visual_system_irrlicht.html) ·
+[Irrlicht event handling](https://github.com/projectchrono/chrono/blob/10.0.0/src/chrono_irrlicht/ChIrrGUI.cpp) ·
+[Four-bar demo](https://github.com/projectchrono/chrono/blob/10.0.0/src/demos/mbs/demo_MBS_fourbar.cpp) ·
+[Python motor demo](https://github.com/projectchrono/chrono/blob/10.0.0/src/demos/python/mbs/demo_MBS_motors.py) ·
+[VSG API](https://api.projectchrono.org/10.0.0/classchrono_1_1vsg3d_1_1_ch_visual_system_v_s_g.html) ·
+[VSG paths demo](https://github.com/projectchrono/chrono/blob/10.0.0/src/demos/vsg/demo_VSG_paths.cpp)
 
 ## Geometry and mates
 
