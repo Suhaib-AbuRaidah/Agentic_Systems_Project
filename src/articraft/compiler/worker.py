@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import hashlib
 import io
@@ -9,13 +10,18 @@ import runpy
 import sys
 import time
 import traceback
-from collections.abc import Hashable, Iterable
+from collections.abc import Hashable, Iterable, Iterator
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, TypeVar
 
+from articraft.compiler.chrono_validation import (
+    MotionValidation,
+    MotionValidationError,
+    validate_motion,
+)
 from articraft.compiler.feedback import with_compile_report
-from articraft.compiler.result import CompilePayload, CompileResult
+from articraft.compiler.result import ArtifactFormat, CompilePayload, CompileResult
 from articraft.sdk import (
     FailureKind,
     RigidBodyAssembly,
@@ -23,7 +29,17 @@ from articraft.sdk import (
     TestMetric,
     TestReport,
 )
+from articraft.sdk.chrono import ChronoKinematics
+from articraft.sdk.errors import SDKError
 from articraft.sdk.export import export_assembly
+from articraft.sdk.freecad_export import export_freecad
+from articraft.sdk.planar import (
+    apply_planar_drives,
+    load_planar_result,
+    synthesis_stations,
+    verify_planar_motion,
+)
+from articraft.sdk.testing import TestFailure
 
 T = TypeVar("T", bound=Hashable)
 _COMPILE_PROGRESS_FILE = ".compile-progress.json"
@@ -83,13 +99,22 @@ class _CompileTracker:
 
 
 def compile_run(
-    run_dir: Path, *, include_report: bool = True, physics_enabled: bool = False
+    run_dir: Path,
+    *,
+    include_report: bool = True,
+    physics_enabled: bool = False,
+    artifact_format: ArtifactFormat = "auto",
 ) -> CompilePayload:
+    run_dir = run_dir.resolve()
     workspace = run_dir / "workspace"
     result_dir = run_dir / "result"
     tracker = _CompileTracker(result_dir / _COMPILE_PROGRESS_FILE)
     result = _compile_workspace(
-        workspace, result_dir, tracker=tracker, physics_enabled=physics_enabled
+        workspace,
+        result_dir,
+        tracker=tracker,
+        physics_enabled=physics_enabled,
+        artifact_format=artifact_format,
     )
     result.compile_stats = tracker.finish()
     tracker.remove()
@@ -118,6 +143,7 @@ def texture_run(run_dir: Path) -> TextureRunResult:
     of the parametric attempt outputs. Any failure leaves the parametric result
     untouched and is returned as data so it is never fatal to a run.
     """
+    from articraft.agent.record import Record
 
     # Resolve before chdir: relative paths would otherwise break once the cwd
     # moves into the workspace below.
@@ -132,6 +158,8 @@ def texture_run(run_dir: Path) -> TextureRunResult:
     manifest = result_dir / "model.json"
     previous_manifest = manifest.read_bytes() if manifest.is_file() else None
     try:
+        if Path(Record.load(run_dir / "record.json").result).suffix.lower() == ".fcstd":
+            return TextureRunResult(succeeded=False, error="Texture export requires a USDZ result")
         os.chdir(workspace)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             globals_dict = runpy.run_path(str(workspace / "main.py"), run_name="__main__")
@@ -177,6 +205,7 @@ def _compile_workspace(
     *,
     tracker: _CompileTracker,
     physics_enabled: bool = False,
+    artifact_format: ArtifactFormat = "auto",
 ) -> CompileResult:
     export_dir.mkdir(parents=True, exist_ok=True)
 
@@ -187,6 +216,8 @@ def _compile_workspace(
     trajectory_preview.unlink(missing_ok=True)
 
     previous_cwd = Path.cwd()
+    object_model = None
+    motion = None
     sys.path.insert(0, str(workspace))
     try:
         os.chdir(workspace)
@@ -200,40 +231,106 @@ def _compile_workspace(
             if not isinstance(object_model, RigidBodyAssembly):
                 raise TypeError("main.py must define object_model as a RigidBodyAssembly")
             tracker.set_model(object_model)
-            with tracker.phase("running authored tests"):
-                authored_report = _run_required_tests(globals_dict)
             request_path = workspace.parent / "trajectory_request.json"
             request = json.loads(request_path.read_text()) if request_path.is_file() else None
-            kind = request.get("kind") if request is not None else None
+            kind = str(request.get("kind") or "") if request is not None else ""
             is_planar = kind in {"planar", "cam"}
+            if artifact_format not in {"auto", "usdz", "fcstd"}:
+                raise ValueError(f"Unknown artifact format {artifact_format!r}")
+            if object_model.mates and artifact_format == "usdz":
+                raise ValueError(
+                    "Advanced assembly mates require FCStd. Use artifact_format='auto' or 'fcstd'."
+                )
+            use_freecad = artifact_format == "fcstd" or bool(object_model.mates)
+            synthesis = None
+            stations = ()
+            times = None
+            contact = None
+            if use_freecad and request is not None and is_planar:
+                from articraft.sdk.cam import apply_cam_motion
+
+                task_path, output_path = _synthesis_paths(workspace, request)
+                with tracker.phase(f"building native constraints for {kind} synthesis"):
+                    synthesis = load_planar_result(
+                        task_path, output_path / "result.json", cam=kind == "cam"
+                    )
+                    if synthesis["status"] != "success":
+                        raise MotionValidationError(f"Use a successful {kind} synthesis result")
+                    if kind == "cam":
+                        duration, contact = apply_cam_motion(object_model, synthesis)
+                    else:
+                        duration = apply_planar_drives(object_model, synthesis)
+                    stations = synthesis_stations(synthesis)
+                    times = [phase * duration for phase, _ in stations]
+            if use_freecad:
+                with tracker.phase("exporting the FCStd file"):
+                    fcstd_dir = export_dir / "fcstd"
+                    index = (
+                        max(
+                            (int(p.stem) for p in fcstd_dir.glob("*.FCStd") if p.stem.isdecimal()),
+                            default=-1,
+                        )
+                        + 1
+                    )
+                    with _native_runtime_hint():
+                        result.fcstd = str(
+                            export_freecad(object_model, fcstd_dir / f"{index:04d}.FCStd")
+                        )
+                with tracker.phase("reopening FCStd and solving kinematic motion"):
+                    try:
+                        with _native_runtime_hint():
+                            chrono = ChronoKinematics(result.fcstd)
+                            motion = validate_motion(
+                                object_model.resolve(),
+                                chrono,
+                                globals_dict.get("motion_positions"),
+                                times=times,
+                            )
+                    except MotionValidationError:
+                        raise
+                    except SDKError as exc:
+                        raise MotionValidationError(
+                            f"Could not reconstruct or solve the FCStd mechanism. {exc}"
+                        ) from exc
+                    object_model._solved_poses = motion.poses
+                    if synthesis is not None:
+                        motion.poses.synthesis = (
+                            synthesis["task_digest"],
+                            tuple(index for _, index in stations),
+                        )
+            with tracker.phase("running authored tests"):
+                authored_report = _run_required_tests(globals_dict)
             baseline_report = _run_baseline_tests(
                 object_model,
                 authored_report,
                 tracker=tracker,
                 physics_enabled=physics_enabled,
                 sweep_articulation=not is_planar,
+                motion=motion,
             )
             if request is not None:
+                if object_model.mates and not is_planar:
+                    raise MotionValidationError(
+                        "The registered synthesis verifier cannot check advanced mates. "
+                        "Verify the functional target in run_tests() using Chrono-solved poses "
+                        "in a run without a legacy synthesis request."
+                    )
                 phase = {
                     "cam": "verifying rebuilt cam mechanism",
                     "planar": "verifying rebuilt planar linkage",
                 }.get(kind, "verifying rebuilt end-effector trajectory")
                 with tracker.phase(phase):
-                    task_path = (workspace / request["task"]).resolve()
-                    output_path = (workspace / request["output"]).resolve()
-                    task_path.relative_to(workspace.resolve())
-                    output_path.relative_to(workspace.resolve())
+                    task_path, output_path = _synthesis_paths(workspace, request)
                     trajectory_ctx = TestContext(object_model)
                     if is_planar:
-                        from articraft.sdk.planar import verify_planar_motion
-
                         verify_planar_motion(
                             trajectory_ctx,
                             task_path,
                             output_path / "result.json",
                             globals_dict.get(f"{kind}_targets", ()),
-                            preview_path=trajectory_preview,
+                            preview_path=None if use_freecad else trajectory_preview,
                             cam=kind == "cam",
+                            contact=contact,
                         )
                     else:
                         from articraft.sdk.trajectory import verify_trajectory
@@ -260,52 +357,16 @@ def _compile_workspace(
                 test_report,
                 compiler_failure_names={failure.name for failure in baseline_report.failures},
             )
-            with tracker.phase("exporting and validating the USDZ file"):
-                export_result = export_assembly(object_model, export_dir)
-            result.manifest = str(export_result.manifest)
-            result.usdz = str(export_result.usdz)
-            if trajectory_preview.is_file():
-                trajectory = json.loads(trajectory_preview.read_text(encoding="utf-8"))
-                trajectory["usdz_sha256"] = hashlib.sha256(
-                    export_result.usdz.read_bytes()
-                ).hexdigest()
-                trajectory_dir = export_dir / "trajectories"
-                trajectory_dir.mkdir(exist_ok=True)
-                destination = trajectory_dir / f"{export_result.usdz.stem}.json"
-                temporary = destination.with_suffix(".tmp")
-                temporary.write_text(
-                    json.dumps(trajectory, allow_nan=False) + "\n", encoding="utf-8"
+            if not use_freecad:
+                with tracker.phase("exporting and validating the USDZ file"):
+                    audit_metrics = _export_usdz(
+                        object_model, export_dir, trajectory_preview, result
+                    )
+                test_report = replace(test_report, metrics=(*test_report.metrics, *audit_metrics))
+                result.test_report = _serialize_test_report(
+                    test_report,
+                    compiler_failure_names={failure.name for failure in baseline_report.failures},
                 )
-                temporary.replace(destination)
-                print(
-                    f"[trajectory] Saved viewer trajectory: {destination}",
-                    file=sys.stderr,
-                    flush=True,
-                )
-            audit = export_result.audit
-            audit_metrics = (
-                TestMetric("export body count", float(audit.rigid_body_count), unit="count"),
-                TestMetric("export shape count", float(audit.shape_count), unit="count"),
-                TestMetric(
-                    "export articulation count",
-                    float(audit.joint_count),
-                    unit="count",
-                ),
-                TestMetric("export triangle count", float(audit.triangle_count), unit="triangles"),
-                TestMetric(
-                    "export meshes with normals",
-                    float(audit.meshes_with_normals),
-                    unit="meshes",
-                ),
-            )
-            test_report = replace(
-                test_report,
-                metrics=(*test_report.metrics, *audit_metrics),
-            )
-            result.test_report = _serialize_test_report(
-                test_report,
-                compiler_failure_names={failure.name for failure in baseline_report.failures},
-            )
             _raise_for_failed_test_report(test_report)
 
         result.status = "success"
@@ -314,11 +375,19 @@ def _compile_workspace(
         serialized_test_report = result.test_report
         if serialized_test_report is None and isinstance(test_report, TestReport):
             serialized_test_report = _serialize_test_report(test_report)
+        if isinstance(exc, MotionValidationError):
+            name = "Chrono kinematic motion"
+            failure = TestFailure(name, str(exc), FailureKind.KINEMATICS)
+            serialized_test_report = _serialize_test_report(
+                TestReport(False, 1, (name,), (failure,)), compiler_failure_names={name}
+            )
         result.status = "error"
         result.error = f"{type(exc).__name__}: {exc}"
         result.traceback = traceback.format_exc()
         result.test_report = serialized_test_report
     finally:
+        if motion is not None and isinstance(object_model, RigidBodyAssembly):
+            object_model._solved_poses = None
         trajectory_preview.unlink(missing_ok=True)
         os.chdir(previous_cwd)
         if sys.path and sys.path[0] == str(workspace):
@@ -327,6 +396,52 @@ def _compile_workspace(
     result.stdout = captured_stdout.getvalue()
     result.stderr = captured_stderr.getvalue()
     return result
+
+
+def _synthesis_paths(workspace: Path, request: dict[str, Any]) -> tuple[Path, Path]:
+    task = (workspace / request["task"]).resolve()
+    output = (workspace / request["output"]).resolve()
+    task.relative_to(workspace)
+    output.relative_to(workspace)
+    return task, output
+
+
+def _export_usdz(
+    model: RigidBodyAssembly, export_dir: Path, preview: Path, result: CompileResult
+) -> tuple[TestMetric, ...]:
+    exported = export_assembly(model, export_dir)
+    result.manifest = str(exported.manifest)
+    result.usdz = str(exported.usdz)
+    if preview.is_file():
+        trajectory = json.loads(preview.read_text(encoding="utf-8"))
+        trajectory["usdz_sha256"] = hashlib.sha256(exported.usdz.read_bytes()).hexdigest()
+        destination = export_dir / "trajectories" / f"{exported.usdz.stem}.json"
+        destination.parent.mkdir(exist_ok=True)
+        temporary = destination.with_suffix(".tmp")
+        temporary.write_text(json.dumps(trajectory, allow_nan=False) + "\n", encoding="utf-8")
+        temporary.replace(destination)
+        print(f"[trajectory] Saved viewer trajectory: {destination}", file=sys.stderr, flush=True)
+    audit = exported.audit
+    return (
+        TestMetric("export body count", float(audit.rigid_body_count), unit="count"),
+        TestMetric("export shape count", float(audit.shape_count), unit="count"),
+        TestMetric("export articulation count", float(audit.joint_count), unit="count"),
+        TestMetric("export triangle count", float(audit.triangle_count), unit="triangles"),
+        TestMetric("export meshes with normals", float(audit.meshes_with_normals), unit="meshes"),
+    )
+
+
+@contextlib.contextmanager
+def _native_runtime_hint() -> Iterator[None]:
+    try:
+        yield
+    except SDKError as exc:
+        if "Python interpreter not found at " in str(exc):
+            raise MotionValidationError(
+                f"{exc} Install the native runtimes with "
+                "bash Project_extra_tools/freecad_chrono/install_native.sh."
+            ) from exc
+        raise
 
 
 def _run_required_tests(globals_dict: dict[str, Any]) -> TestReport:
@@ -350,6 +465,7 @@ def _run_baseline_tests(
     tracker: _CompileTracker,
     physics_enabled: bool = False,
     sweep_articulation: bool = True,
+    motion: MotionValidation | None = None,
 ) -> TestReport:
     ctx = TestContext(obj)
     for part_name in authored_report.allowed_isolated_parts:
@@ -391,7 +507,17 @@ def _run_baseline_tests(
     with tracker.phase("checking the model scale"):
         ctx.warn_if_absurd_dimensions()
     with tracker.phase("checking for part overlaps"):
-        ctx.fail_if_parts_overlap_in_current_pose()
+        clear_reference = ctx.fail_if_parts_overlap_in_current_pose(
+            name="Chrono overlap at the reference configuration" if motion is not None else None
+        )
+    if motion is not None and clear_reference:
+        with tracker.phase("checking Chrono motion for part overlaps"):
+            for label, state in zip(motion.labels, motion.poses.motion, strict=True):
+                with ctx.state(state):
+                    if not ctx.fail_if_parts_overlap_in_current_pose(
+                        name=f"Chrono motion overlap at {label}"
+                    ):
+                        break
     # Planar synthesis verifies coupled poses below. An independent joint
     # sweep may leave the attainable branch or violate another joint's limits.
     if sweep_articulation:
@@ -406,15 +532,24 @@ def _run_baseline_tests(
         FailureKind.MESH_HEALTH,
         FailureKind.MISSING_MASS,
     }
+    if motion is not None:
+        blocking_kinds.add(FailureKind.OVERLAP)
     blocking = tuple(failure for failure in report.failures if failure.kind in blocking_kinds)
     diagnostics = tuple(
         failure for failure in report.failures if failure.kind not in blocking_kinds
     )
+    metrics = report.metrics
+    if motion is not None:
+        metrics = (
+            *metrics,
+            TestMetric("Chrono solved configurations", float(len(motion.labels) + 1), unit="count"),
+        )
     return replace(
         report,
         passed=not blocking,
         failures=blocking,
         diagnostics=diagnostics,
+        metrics=metrics,
     )
 
 
@@ -503,19 +638,30 @@ def _serialize_test_report(
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    raw = "--raw" in args
-    physics = "--physics" in args
-    args = [arg for arg in args if arg not in {"--raw", "--physics"}]
-    if len(args) != 1:
+    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    parser.add_argument("run_dir", nargs="?")
+    parser.add_argument("--raw", action="store_true")
+    parser.add_argument("--physics", action="store_true")
+    parser.add_argument("--artifact-format", choices=("auto", "usdz", "fcstd"), default="auto")
+    try:
+        options, remaining = parser.parse_known_args(args)
+        if not options.run_dir or remaining:
+            raise ValueError
+    except (argparse.ArgumentError, ValueError):
         payload = CompileResult(
-            error="Usage: python -m articraft.compiler.worker <run_dir>"
+            error="Usage: python -m articraft.compiler.worker <run_dir> [--artifact-format auto|usdz|fcstd]"
         ).to_payload()
-        if not raw:
+        if "--raw" not in args:
             payload = with_compile_report(payload)
         print(json.dumps(payload))
         return 2
 
-    payload = compile_run(Path(args[0]).resolve(), include_report=not raw, physics_enabled=physics)
+    payload = compile_run(
+        Path(options.run_dir),
+        include_report=not options.raw,
+        physics_enabled=options.physics,
+        artifact_format=options.artifact_format,
+    )
     print(json.dumps(payload))
     return 0 if payload["status"] == "success" else 1
 

@@ -21,7 +21,8 @@ classifiers = [
 keywords = ["build123d", "agent", "cad", "articulation", "usd"]
 dependencies = [
     "anthropic>=0.119.0",
-    "build123d>=0.11.0",
+    "bd-warehouse>=0.4.0,<0.5",
+    "build123d>=0.12.0",
     "casadi>=3.7.2,<4",
     "google-genai>=2.14.0",
     "httpx>=0.28.0",
@@ -47,6 +48,9 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/mattzh72/articraft"
 Issues = "https://github.com/mattzh72/articraft/issues"
+
+[project.optional-dependencies]
+gui = ["PySide6-Essentials==6.8.3"]
 
 [dependency-groups]
 sim = [

@@ -84,6 +84,9 @@ The two joint frames coincide in the reference state. Joint limits must include 
 Use `body.at(...)` to bind a point or build123d feature to its body. For a closed loop, author
 every physical joint. Omit one closing joint from the articulation tree.
 
+Use `model.mate(...)` for path, gear, and rack-and-pinion couplings.
+Use `model.drive(...)` to command their independent inputs. See the [executable examples](../src/articraft/sdk/docs/common/35_joints.md#modelmate).
+
 ## Check the object
 
 Call `model.validate()` before export. It checks names, geometry, joints, articulation trees,
@@ -103,6 +106,9 @@ normal SDK import from loading OpenUSD.
 The exporter writes a USDZ file and a schema version 2 manifest. Each rigid body becomes one
 USD rigid body.
 
+See [FreeCAD export](../src/articraft/sdk/docs/common/51_freecad_export.md) for format selection
+and the direct FCStd exporter.
+
 ## Open the reference
 
 Start with the [SDK quickstart](../src/articraft/sdk/docs/common/00_quickstart.md).
@@ -114,6 +120,8 @@ Start with the [SDK quickstart](../src/articraft/sdk/docs/common/00_quickstart.m
 - [Joints and articulations](../src/articraft/sdk/docs/common/35_joints.md)
 - [Materials and mass](../src/articraft/sdk/docs/common/37_materials.md)
 - [Simulation settings](../src/articraft/sdk/docs/common/38_simulation_settings.md)
+- [Planar linkage synthesis](../src/articraft/sdk/docs/common/43_planar_synthesis.md)
+- [CAM synthesis](../src/articraft/sdk/docs/common/44_cam_synthesis.md)
 
 ### Checks and output
 
@@ -121,6 +129,7 @@ Start with the [SDK quickstart](../src/articraft/sdk/docs/common/00_quickstart.m
 - [Testing](../src/articraft/sdk/docs/common/40_testing.md)
 - [Visual evidence](../src/articraft/sdk/docs/common/45_visual_evidence.md)
 - [USDZ export](../src/articraft/sdk/docs/common/50_usdz_export.md)
+- [Chrono kinematics](../src/articraft/sdk/docs/common/52_chrono_kinematics.md)
 
 ### Mesh authoring
 

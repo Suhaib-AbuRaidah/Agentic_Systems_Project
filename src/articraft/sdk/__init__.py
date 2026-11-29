@@ -59,15 +59,31 @@ from articraft.sdk._mesh.sweeps import (
 )
 from articraft.sdk.assembly import (
     Articulation,
+    Drive,
+    GearMate,
     Joint,
     JointAxis,
     JointDOF,
+    Mate,
+    PathMate,
     PhysicsState,
+    RackAndPinionMate,
     RigidBodyAssembly,
 )
 from articraft.sdk.bodies import RigidBody
 from articraft.sdk.errors import LoopClosureError, SDKError, ValidationError
 from articraft.sdk.frames import WORLD, BodyFrame, JointFrame
+from articraft.sdk.gears import (
+    build_gear_rack,
+    build_spur_gear,
+    pitch_diameter,
+    rack_pitch_offset,
+    rack_ratio,
+    rack_tooth_alignment,
+    spur_center_distance,
+    spur_ratio,
+    spur_tooth_alignment,
+)
 from articraft.sdk.mass import MassProperties
 from articraft.sdk.materials import Material
 from articraft.sdk.physics import EARTH_GRAVITY, BodyState, PhysicsScene
@@ -113,9 +129,11 @@ __all__ = [
     "CylinderGeometry",
     "DistanceFinding",
     "DomeGeometry",
+    "Drive",
     "ExtrudeGeometry",
     "ExtrudeWithHolesGeometry",
     "FailureKind",
+    "GearMate",
     "GeometryMetrics",
     "ImagePoint",
     "Joint",
@@ -127,6 +145,7 @@ __all__ = [
     "LoftGeometry",
     "LoopClosureError",
     "MassProperties",
+    "Mate",
     "Material",
     "MeridionalSectionView",
     "MeshGeometry",
@@ -135,11 +154,13 @@ __all__ = [
     "MeshHealthReport",
     "ModelView",
     "MotionStripView",
+    "PathMate",
     "PhysicsScene",
     "PhysicsState",
     "PipeGeometry",
     "PointOverlay",
     "PoseSample",
+    "RackAndPinionMate",
     "Reticle",
     "RigidBody",
     "RigidBodyAssembly",
@@ -159,7 +180,16 @@ __all__ = [
     "WirePolylineGeometry",
     "analyze_mesh_health",
     "annotate_image",
+    "build_gear_rack",
+    "build_spur_gear",
     "export_kinematic_urdf",
+    "pitch_diameter",
+    "rack_pitch_offset",
+    "rack_ratio",
+    "rack_tooth_alignment",
     "render_view",
+    "spur_center_distance",
+    "spur_ratio",
+    "spur_tooth_alignment",
     "verify_trajectory",
 ]

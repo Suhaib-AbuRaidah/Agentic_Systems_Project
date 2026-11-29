@@ -135,6 +135,15 @@ class MeshCollisionKernel:
     def world_transforms(self, pose: Pose) -> dict[str, Mat4]:
         """Where every body sits, for a pose keyed by joint or by DOF."""
 
+        if solved := self.model._solved_poses:
+            state = (
+                solved.checked(pose)
+                if isinstance(pose, PhysicsState) and self.resolved.mates
+                else self.resolved.validate_state(pose)
+                if isinstance(pose, PhysicsState)
+                else solved.at(self._dof_positions(pose))
+            )
+            return {name: state.matrix(name) for name in state.body_poses}
         if isinstance(pose, PhysicsState):
             return self.resolved.world_transforms(pose)
         state = self.resolved.forward_kinematics(self._dof_positions(pose))

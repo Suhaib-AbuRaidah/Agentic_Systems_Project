@@ -38,4 +38,19 @@ planar_targets = [coupler.at((tip_x, tip_y, 0))]  # Actual CAD feature, in task 
 
 For an orientation target, give the BodyFrame the feature's local yaw. Omit `planar_targets` for driver-only tasks. The joint helper keeps all physical joints, selects a spanning tree and rebases SDK joint coordinates to zero at the first solved pose. Optional layers offset bodies along Z.
 
-In `run_tests`, iterate `planar_motion_states(object_model, result)` and use `with ctx.state(state):` for mesh clearance checks at solved and intermediate poses. Compile validates the coupled motion using the saved poses, plus position and yaw at the target waypoints. Use authored mesh checks for clearance and joint contact along those poses. Intermediate checks cover closure and drive continuity. Use enough target samples for the requested curve accuracy. Repair mesh-only issues without changing the synthesis task or rerunning the optimizer.
+In `run_tests()`, iterate `planar_motion_states(object_model, result)` for waypoint and
+intermediate poses. Use `with ctx.state(state):` to check clearance and joint contact.
+Keep the task and synthesis result for mesh-only repairs.
+
+## Verify with Chrono
+
+Select [FCStd for the run](51_freecad_export.md). Use the same rebuild code and target frames.
+The compiler registers the prescribed joint values or the independent input inferred during
+synthesis. It stores their rebased positions as drive waypoints. Synthesized drives use one
+second by default. Supply enough independent inputs for the mechanism's mobility.
+
+The compiler reopens the FCStd and gives Chrono only those inputs. Chrono solves the
+passive joints and closes physical loops. The verifier checks position and yaw against
+the task targets, or checks the solved branch on driver-only tasks.
+`planar_motion_states(...)` supplies Chrono's states to authored tests during that compile.
+The default USDZ workflow verifies the saved synthesis poses and exports viewer playback.

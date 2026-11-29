@@ -337,7 +337,7 @@ class Agent:
                     record.result = result_path
                 else:
                     record.status = "error"
-                    record.error = "fresh compile did not produce a USDZ result"
+                    record.error = "fresh compile did not produce an artifact"
                     record.result = ""
         else:
             record.status = "error"
@@ -678,7 +678,15 @@ def _append_reminder(messages: list[dict[str, Any]], path: Path, content: str) -
 
 
 def _result_path(run_dir: Path, compile_result: Mapping[str, Any] | None) -> str:
-    raw = compile_result.get("usdz") if compile_result else None
+    raw = (
+        (
+            compile_result.get("artifact")
+            or compile_result.get("fcstd")
+            or compile_result.get("usdz")
+        )
+        if compile_result
+        else None
+    )
     if not raw:
         return ""
     path = Path(str(raw))
@@ -686,7 +694,7 @@ def _result_path(run_dir: Path, compile_result: Mapping[str, Any] | None) -> str
     try:
         return path.resolve().relative_to(run_dir.resolve()).as_posix()
     except ValueError as exc:
-        raise ValueError("compiled USDZ path must stay inside the run directory") from exc
+        raise ValueError("compiled artifact path must stay inside the run directory") from exc
 
 
 def _save_cost(run_dir: Path, cost: float, token_usage: dict[str, int]) -> None:

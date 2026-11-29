@@ -11,13 +11,14 @@ from pydantic import ValidationError
 
 from articraft import api
 from articraft.agent.record import Record
+from articraft.compiler.result import ArtifactFormat
 from articraft.compiler.worker import texture_run
 from articraft.settings import DEFAULT_OUTPUT_DIR, Settings, get_settings
 from articraft.tui import print_settings_error, replay_run, run_live
 from articraft.viewer import load_viewer_run, serve_viewer
 
 cli = typer.Typer(help="Generate articulated objects with articraft.", add_completion=False)
-COMMANDS = {"generate", "replay", "view", "simulate", "texture"}
+COMMANDS = {"generate", "gui", "replay", "view", "simulate", "texture"}
 
 
 @cli.command()
@@ -68,12 +69,19 @@ def generate(
         "--physics",
         help="Require every part to declare mass properties, and export them.",
     ),
+    artifact_format: ArtifactFormat | None = typer.Option(
+        None,
+        "--artifact-format",
+        help="Output format. Auto selects FCStd for advanced mates and USDZ otherwise.",
+    ),
 ) -> None:
     """Generate an object from a prompt."""
     if image is not None and not image.exists():
         typer.echo(f"reference image does not exist: {image}", err=True)
         raise typer.Exit(2)
-    settings = _settings(provider, model, output_dir, effort, compile_timeout, physics)
+    settings = _settings(
+        provider, model, output_dir, effort, compile_timeout, physics, artifact_format
+    )
     if image is not None and settings.provider == "openrouter":
         typer.echo("OpenRouter does not support reference images.", err=True)
         raise typer.Exit(1)
@@ -91,6 +99,28 @@ def generate(
             _print_result(result)
     except (OSError, ValueError) as exc:
         typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+
+
+@cli.command()
+def gui(
+    output_dir: Path | None = typer.Option(None, "--output-dir", help="Run output directory."),
+) -> None:
+    """Open the Articraft desktop application."""
+    try:
+        from articraft.gui import run_gui
+    except ModuleNotFoundError as exc:
+        if exc.name != "PySide6":
+            raise
+        typer.echo(
+            "Run uv run --extra gui articraft gui to install and open the desktop app.", err=True
+        )
+        raise typer.Exit(1) from None
+
+    try:
+        raise typer.Exit(run_gui(get_settings(), output_dir=output_dir))
+    except ValidationError as exc:
+        _report_settings_error(exc)
         raise typer.Exit(1) from None
 
 
@@ -124,7 +154,10 @@ def view(
 ) -> None:
     """Open a run's USDZ outputs and any saved end-effector trajectory."""
     try:
-        serve_viewer(_resolve_run_dir(run, output_dir), play_trajectory=play_trajectory)
+        run_dir = _resolve_run_dir(run, output_dir)
+        if artifact := _recorded_fcstd(run_dir):
+            raise ValueError(f"Open this run's FCStd file in FreeCAD: {artifact}")
+        serve_viewer(run_dir, play_trajectory=play_trajectory)
     except (OSError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
@@ -155,6 +188,8 @@ def simulate(
 
     run_dir = _resolve_run_dir(run, output_dir)
     try:
+        if artifact := _recorded_fcstd(run_dir):
+            raise ValueError(f"Use ChronoKinematics for kinematic simulation of {artifact}")
         viewer_run = load_viewer_run(run_dir)
         usdz = viewer_run.files[str(viewer_run.versions[0]["id"])]
     except (OSError, ValueError) as exc:
@@ -295,6 +330,11 @@ def _point_record_at(run_dir: Path, usdz: Path) -> None:
         typer.echo(f"note: could not update {record_path.name} ({exc})", err=True)
 
 
+def _recorded_fcstd(run_dir: Path) -> Path | None:
+    artifact = Path(Record.load(run_dir / "record.json").result)
+    return run_dir / artifact if artifact.suffix.lower() == ".fcstd" else None
+
+
 def _resolve_run_dir(run: str, output_dir: Path | None) -> Path:
     candidate = Path(run)
     return candidate if candidate.is_dir() else (output_dir or _default_output_dir()) / run
@@ -314,6 +354,7 @@ def _settings(
     effort: str | None,
     compile_timeout: float | None,
     physics: bool = False,
+    artifact_format: ArtifactFormat | None = None,
 ) -> Settings:
     try:
         settings = get_settings()
@@ -330,6 +371,7 @@ def _settings(
             effort=effort,
             compile_timeout=compile_timeout,
             physics=physics,
+            artifact_format=artifact_format,
         )
     except ValueError as exc:
         print_settings_error(detail=str(exc))

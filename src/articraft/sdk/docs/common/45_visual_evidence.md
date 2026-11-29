@@ -48,7 +48,7 @@ Open the output with `view_image`. Confirm that each reticle marks the intended 
 
 A reticle records visible evidence. It cannot find depth from one image.
 
-## Preview before compilation
+## Preview standalone poses before compilation
 
 Create `previews.py` after you have the first complete model. Import `object_model` from
 `main.py` and call the public renderer.
@@ -115,6 +115,10 @@ The path must be relative to the run workspace. `TestArtifact` supports these fi
 - Markdown and plain text.
 
 ## Understand compilation behavior
+
+For Chrono-solved views, call `render_view(...)` inside `run_tests()`.
+Specify independent inputs with `pose` when a particular configuration matters.
+Compile, then open the generated views.
 
 The compiler does not render or copy images. Registered files stay in the workspace.
 
@@ -218,7 +222,9 @@ MotionStripView(
 )
 ```
 
-Omit `positions` to sample the authored motion limits. A continuous joint uses a half turn.
+With standalone SDK kinematics, omitting `positions` samples the authored motion limits.
+A continuous joint uses a half turn. During FCStd compilation, omit both `positions`
+and the base `pose` to use the verified motion configurations.
 
 ## Render directly
 

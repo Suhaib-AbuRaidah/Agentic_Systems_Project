@@ -6,6 +6,8 @@ import runpy
 import tomllib
 from pathlib import Path
 
+import pytest
+
 import articraft.sdk as sdk
 import articraft.sdk.mesh as sdk_mesh
 from articraft import package_dir
@@ -164,6 +166,28 @@ def test_quickstart_routes_every_detailed_sdk_reference() -> None:
     for reference in detailed_reference_paths(sdk_docs):
         assert sdk_docs.joinpath(reference).is_file(), reference
         assert f"docs/sdk/{reference}" in quickstart, reference
+
+
+@pytest.mark.parametrize(
+    ("heading", "mate_kinds", "drive_dof"),
+    [
+        ("Path mate", ("path",), "spin.rotZ"),
+        ("Gear and rack-and-pinion mates", ("gear", "rack_and_pinion"), "input.rotZ"),
+    ],
+)
+def test_mechanical_coupling_examples_run(
+    heading: str, mate_kinds: tuple[str, ...], drive_dof: str
+) -> None:
+    guide = package_dir / "sdk" / "docs" / "common" / "35_joints.md"
+    section = guide.read_text().split(f"### {heading}\n", 1)[1]
+    code = section.split("```python\n", 1)[1].split("```", 1)[0]
+    namespace: dict[str, object] = {}
+    exec(compile(code, str(guide), "exec"), namespace)
+    model = namespace["model"]
+    assert isinstance(model, RigidBodyAssembly)
+    resolved = model.resolve()
+    assert tuple(mate.kind for mate in resolved.mates) == mate_kinds
+    assert [drive.dof_id for drive in resolved.drives] == [drive_dof]
 
 
 def test_every_public_sdk_symbol_is_documented() -> None:

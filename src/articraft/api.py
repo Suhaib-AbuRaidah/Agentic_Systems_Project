@@ -22,6 +22,7 @@ from articraft.agent import Agent, events
 from articraft.agent.provider import create_model
 from articraft.agent.provider.anthropic import anthropic_api_key_value
 from articraft.agent.workspace import LocalWorkspace
+from articraft.compiler.result import ArtifactFormat
 from articraft.settings import Settings, get_settings
 
 Provider = Literal["openai", "gemini", "anthropic", "openrouter", "deepseek"]
@@ -63,6 +64,7 @@ def generate(
     model: str | None = None,
     image: Path | str | None = None,
     output_dir: Path | str | None = None,
+    artifact_format: ArtifactFormat | None = None,
     on_event: EventHandler | None = None,
 ) -> GenerationResult:
     """Generate an object and block until the run finishes.
@@ -89,6 +91,7 @@ def generate(
             model=model,
             image=image,
             output_dir=output_dir,
+            artifact_format=artifact_format,
             on_event=on_event,
         )
     )
@@ -101,6 +104,7 @@ async def generate_async(
     model: str | None = None,
     image: Path | str | None = None,
     output_dir: Path | str | None = None,
+    artifact_format: ArtifactFormat | None = None,
     on_event: EventHandler | None = None,
 ) -> GenerationResult:
     """Generate an object on the current event loop.
@@ -117,6 +121,7 @@ async def generate_async(
         model=model,
         image=image,
         output_dir=output_dir,
+        artifact_format=artifact_format,
     )
     payload = await _run_generation(
         settings,
@@ -134,6 +139,7 @@ def _resolve_request(
     model: str | None,
     image: Path | str | None,
     output_dir: Path | str | None,
+    artifact_format: ArtifactFormat | None = None,
 ) -> tuple[Settings, Path | None]:
     if not prompt.strip():
         raise ValueError("prompt must not be empty")
@@ -143,6 +149,7 @@ def _resolve_request(
         provider=provider,
         model=model,
         output_dir=Path(output_dir) if output_dir is not None else None,
+        artifact_format=artifact_format,
     )
     if missing := _missing_provider_settings(settings):
         raise ValueError(f"missing required environment variables: {', '.join(missing)}")
@@ -162,6 +169,7 @@ def _resolved_settings(
     effort: str | None = None,
     compile_timeout: float | None = None,
     physics: bool = False,
+    artifact_format: ArtifactFormat | None = None,
 ) -> Settings:
     """Apply validated CLI or API overrides to ``base``."""
     if provider is not None and provider not in _PROVIDERS:
@@ -175,6 +183,7 @@ def _resolved_settings(
         for key, value in (
             ("provider", provider),
             ("output_dir", output_dir),
+            ("artifact_format", artifact_format),
             (
                 "deepseek_reasoning_effort"
                 if selected_provider == "deepseek"
@@ -237,6 +246,7 @@ async def _run_generation(
         output_dir=settings.output_dir,
         timeout_seconds=settings.compile_timeout_seconds,
         physics_enabled=settings.physics_enabled,
+        artifact_format=settings.artifact_format,
     )
     model_client = create_model(settings)
     agent_kwargs: dict[str, Any] = {"max_turns": settings.max_turns}

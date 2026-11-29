@@ -76,7 +76,10 @@ def reset_fakes() -> None:
     }
 
 
-def test_cli_runs_agent_with_only_core_overrides(monkeypatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("artifact_format", [None, "fcstd"])
+def test_cli_runs_agent_with_only_core_overrides(
+    monkeypatch, tmp_path: Path, artifact_format: str | None
+) -> None:
     reset_fakes()
     monkeypatch.setattr(api, "create_model", FakeOpenAIModel)
     monkeypatch.setattr(api, "LocalWorkspace", FakeEnvironment)
@@ -99,7 +102,8 @@ def test_cli_runs_agent_with_only_core_overrides(monkeypatch, tmp_path: Path) ->
             "low",
             "--compile-timeout",
             "45",
-        ],
+        ]
+        + (["--artifact-format", artifact_format] if artifact_format else []),
     )
 
     assert result.exit_code == 0
@@ -112,6 +116,7 @@ def test_cli_runs_agent_with_only_core_overrides(monkeypatch, tmp_path: Path) ->
         "output_dir": output_dir,
         "timeout_seconds": 45,
         "physics_enabled": False,
+        "artifact_format": artifact_format or "auto",
     }
     assert FakeAgent.instances[0].kwargs == {"max_turns": 123}
     assert FakeAgent.instances[0].prompt == "make a hinge"
@@ -637,6 +642,21 @@ def test_cli_view_reports_invalid_run(monkeypatch, tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "no USDZ outputs" in result.output
+
+
+@pytest.mark.parametrize(
+    ("command", "hint"), [("view", "FreeCAD"), ("simulate", "ChronoKinematics")]
+)
+def test_cli_points_to_the_completed_fcstd_artifact(
+    tmp_path: Path, command: str, hint: str
+) -> None:
+    artifact = "result/fcstd/0000.FCStd"
+    Record(status="success", result=artifact).save(tmp_path / "record.json")
+
+    result = CliRunner().invoke(app.cli, [command, str(tmp_path)])
+
+    assert result.exit_code == 1
+    assert hint in result.output and artifact in result.output
 
 
 def test_main_args_accept_bare_prompt() -> None:

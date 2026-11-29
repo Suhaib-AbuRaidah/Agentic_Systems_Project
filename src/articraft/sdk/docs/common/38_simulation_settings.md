@@ -6,6 +6,9 @@ geometry.
 Articraft writes these settings into the USDZ file. The local viewer and `simulate_usdz` use
 Earth gravity with free bodies at rest.
 
+For prescribed joint inputs, see [drives](35_joints.md#modeldrive) and
+[Chrono kinematics](52_chrono_kinematics.md).
+
 ```python
 from articraft.sdk import BodyState, PhysicsScene
 ```

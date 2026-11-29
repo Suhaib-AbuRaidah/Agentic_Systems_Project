@@ -27,7 +27,9 @@ def _chain(
     base = model.get_rigid_body(base)
     if model.get_rigid_body(tip.body) is not tip.body:
         raise ValueError("The trajectory tip belongs to another assembly")
-    if model.resolve().has_closed_loops:
+    resolved = model.resolve()
+    resolved._require_no_mates("Serial-chain kinematics and URDF export")
+    if resolved.has_closed_loops:
         raise ValueError("Trajectory synthesis currently supports open serial chains, not loops")
     pending: list[tuple[RigidBody, list[tuple[Joint, bool]]]] = [(base, [])]
     seen = {base.name}

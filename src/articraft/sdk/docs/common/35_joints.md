@@ -105,6 +105,113 @@ removable_lid = model.joint(
 This relation describes the possible poses. It does not imply a physical hinge, latch, or
 other retention hardware. Model the seated rim and clearance in the geometry.
 
+## `model.mate(...)`
+
+Use `model.mate(...)` to couple motion on an existing physical joint graph.
+It returns a registered `Mate`, also available in `model.resolve().mates`.
+Chrono solves mates from FCStd. Standalone SDK forward kinematics and USDZ and URDF export
+reject assemblies with mates.
+
+### Path mate
+
+Use a `PathMate` when a point follows a cam, slot, or other curve on a second body.
+The first endpoint is the origin of a `body.at(...)` frame. The second is the curve body.
+Author the curve in that body's local coordinates in meters.
+The SDK preserves a build123d `Edge`, `Wire`, or connected `Curve` as CAD geometry.
+For Chrono, use a [supported single edge](52_chrono_kinematics.md#supported-constraints).
+
+This elliptical cam drives a guided tip through one turn.
+
+```python
+from math import tau
+
+from build123d import Box, Edge, Face, Pos, Wire, extrude
+
+from articraft.sdk import WORLD, JointDOF, RigidBodyAssembly
+
+model = RigidBodyAssembly("cam_follower")
+base = model.rigid_body("base")
+cam = model.rigid_body("cam")
+follower = model.rigid_body("follower")
+rim = Edge.make_ellipse(0.03, 0.02)
+base.add(Pos(Z=-0.01) * Box(0.12, 0.08, 0.006), name="base")
+cam.add(extrude(Face(Wire([rim])), amount=0.004), name="disc")
+follower.add(Pos(0.006, 0, 0.002) * Box(0.012, 0.003, 0.003), name="tip")
+
+model.joint("mount", WORLD.at(), base.at())
+spin = model.joint("spin", base.at(), cam.at(), dofs=(JointDOF("rotZ"),))
+model.joint(
+    "slide", base.at((0.03, 0, 0)), follower.at(), dofs=(JointDOF("transX"),)
+)
+model.mate("tip_on_rim", "path", follower.at(), cam, curve=rim)
+model.drive("motor", spin, "rotZ", initial_position=0, final_position=tau, duration=2)
+model.validate()
+```
+
+A roller center follows an offset from the physical rim.
+See [CAM synthesis](44_cam_synthesis.md) for the supported roller workflow.
+
+### Gear and rack-and-pinion mates
+
+Use a `GearMate` for two distinct revolute joints with a fixed angular ratio.
+The equation is `output_angle = ratio * input_angle + phase`. Phase is in radians.
+Choose the sign using both joint axes. For parallel axes, a negative ratio reverses rotation.
+
+Use a `RackAndPinionMate` when rotation determines linear travel.
+Pass the revolute joint followed by the prismatic joint.
+The equation is `rack_position = ratio * pinion_angle + offset`.
+The ratio is in meters per radian and the offset is in meters.
+Both mates require finite, nonzero ratios. Phase and offset default to zero.
+
+This example drives one pinion and couples a wheel and a rack to it.
+The cylinders and block show the moving bodies.
+
+```python
+from build123d import Box, Cylinder, Pos
+
+from articraft.sdk import WORLD, JointDOF, RigidBodyAssembly
+
+model = RigidBodyAssembly("transmission")
+base = model.rigid_body("base")
+pinion = model.rigid_body("pinion")
+wheel = model.rigid_body("wheel")
+rack = model.rigid_body("rack")
+base.add(Pos(Z=-0.01) * Box(0.14, 0.1, 0.006), name="frame")
+pinion.add(Cylinder(0.02, 0.008), name="pinion")
+wheel.add(Cylinder(0.01, 0.008), name="wheel")
+rack.add(Box(0.04, 0.005, 0.008), name="rack")
+
+model.joint("mount", WORLD.at(), base.at())
+hinge = (JointDOF("rotZ"),)
+input_joint = model.joint("input", base.at(), pinion.at(), dofs=hinge)
+output_joint = model.joint("output", base.at((0.031, 0, 0)), wheel.at(), dofs=hinge)
+guide = model.joint("guide", base.at((0, -0.024, 0)), rack.at(), dofs=(JointDOF("transX"),))
+model.mate("wheel_mesh", "gear", input_joint, output_joint, ratio=-2, phase=0)
+model.mate("rack_mesh", "rack_and_pinion", input_joint, guide, ratio=0.02, offset=0)
+model.drive(
+    "motor", input_joint, "rotZ", initial_position=0, final_position=1, duration=2,
+    waypoints=(0, 0.75, 0.25, 1),
+)
+model.validate()
+```
+
+## `model.drive(...)`
+
+Use `model.drive(...)` to prescribe optional motion on an independent joint DOF.
+Pass the joint object or name and the axis, such as `"rotZ"`.
+The method returns a `Drive`, also available in `model.resolve().drives`.
+
+Supply `initial_position`, `final_position`, and a positive `duration` in seconds.
+Chrono interpolates linearly between the endpoints by default.
+Optional `waypoints` include both endpoints and are equally spaced in time.
+The drive holds its final position after its duration.
+Every position must respect the joint limits. Positions use radians or meters.
+Each DOF can have one drive.
+
+Drive the cam shaft or pinion. Let the path or transmission determine the follower,
+wheel, and rack positions. Stored drives apply during simulation. Manual positioning
+can command a feasible joint coordinate independently of the stored drive.
+
 ## `model.articulation(...)`
 
 Select the tree that a motion solver uses:
@@ -173,11 +280,12 @@ model.joint(
 )
 ```
 
-`closing_pin` remains a physical USD constraint. Resolution sets
+`closing_pin` remains a physical constraint in both export formats. Resolution sets
 `exclude_from_articulation=True` for this joint.
 
-Do not pose a closing joint directly. Supply a tree degree of freedom to
+For standalone SDK poses, supply a tree degree of freedom to
 `forward_kinematics(...)` or `TestContext.pose(...)`.
+For Chrono, command a feasible independent coordinate and let its solver close the loop.
 
 The loop solver finds the other positions that close the mechanism. It raises
 `LoopClosureError` when the pose is not reachable.

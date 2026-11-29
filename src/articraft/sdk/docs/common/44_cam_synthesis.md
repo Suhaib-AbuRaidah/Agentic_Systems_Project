@@ -64,6 +64,24 @@ cam_targets = [follower.at((0, 0, 0))]  # Actual CAD feature, in task target ord
 `apply_planar_joints` also converts lengths and places the mechanism at the first solved pose.
 Declare a `BodyFrame` in `cam_targets` for each target, with local yaw if orientation is specified.
 In `run_tests`, iterate `planar_motion_states(object_model, result)` with `ctx.state(state)`
-to check contact and clearance on the actual shapes. Compile checks the rebuilt joints and target
-motion against the saved solution and exports the coupled poses for playback. Keep the task and
-result files during mesh-only repairs.
+to check contact and clearance on the actual shapes. Keep the task and result files during
+mesh-only repairs. The default USDZ workflow verifies the saved synthesis poses and exports
+viewer playback.
+
+## Verify with Chrono
+
+Select [FCStd for the run](51_freecad_export.md). Use the same disc, joint helper, and
+`cam_targets`. Compile registers the path mate and the independent cam drive.
+Declare only the cam shaft in the task's `drivers`. Put follower motion in `targets`.
+
+The roller center follows an outward offset of the physical rim by its radius.
+The compiler fits a spline to that offset and checks its accuracy before export.
+The synthesized disc keeps its original profile. Chrono solves follower motion from the
+path mate. Compilation checks the resulting target poses, gap, and penetration.
+`planar_motion_states(...)` supplies these solved poses to authored tests during FCStd compilation.
+
+The FCStd workflow supports one circular roller and a unique revolute input between cam and ground.
+The joint graph must have two free planar coordinates before adding the roller mate.
+Polygon or capsule followers, multiple contacts, additional mates or drives, and offsets that
+cannot be represented within tolerance are rejected. The legacy synthesis solver still accepts
+the footprint types listed above.

@@ -124,7 +124,7 @@ def test_generate_routes_inputs_and_returns_typed_paths(monkeypatch, tmp_path: P
                 "status": "success",
                 "run_id": "test-run",
                 "run": str(tmp_path / "runs" / "test-run"),
-                "result": "result/model.usdz",
+                "result": "result/model.FCStd",
                 "message": "done",
                 "attempts": 2,
                 "cost": 1.25,
@@ -147,6 +147,7 @@ def test_generate_routes_inputs_and_returns_typed_paths(monkeypatch, tmp_path: P
         model="claude-opus-5",
         image=image,
         output_dir=tmp_path / "runs",
+        artifact_format="fcstd",
         on_event=seen.append,
     )
 
@@ -155,7 +156,7 @@ def test_generate_routes_inputs_and_returns_typed_paths(monkeypatch, tmp_path: P
     assert result.status == "success"
     assert result.run_id == "test-run"
     assert result.run_dir == tmp_path / "runs" / "test-run"
-    assert result.artifact == result.run_dir / "result/model.usdz"
+    assert result.artifact == result.run_dir / "result/model.FCStd"
     assert result.message == "done"
     assert result.attempts == 2
     assert result.cost == 1.25
@@ -168,6 +169,7 @@ def test_generate_routes_inputs_and_returns_typed_paths(monkeypatch, tmp_path: P
         "output_dir": tmp_path / "runs",
         "timeout_seconds": captured["settings"].compile_timeout_seconds,
         "physics_enabled": False,
+        "artifact_format": "fcstd",
     }
     assert captured["agent_kwargs"]["max_turns"] == 100
     assert captured["agent_kwargs"]["on_event"] == seen.append

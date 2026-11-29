@@ -8,7 +8,7 @@ import math
 import sys
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.spatial.transform import Rotation
@@ -17,11 +17,15 @@ from articraft.sdk.assembly import (
     JointAxis,
     JointDOF,
     PhysicsState,
+    ResolvedRigidBodyAssembly,
     RigidBodyAssembly,
     _frame_matrix,
 )
 from articraft.sdk.frames import BodyFrame, JointFrame
 from articraft.sdk.testing import TestContext
+
+if TYPE_CHECKING:
+    from articraft.sdk.cam import RollerContact
 
 _AXES = {"revolute": JointAxis.ROT_Z, "prismatic": JointAxis.TRANS_X}
 
@@ -90,16 +94,14 @@ def apply_planar_joints(
     model.articulation("planar", root=ground, joints=tree)
 
 
-def _planar_states(
-    model: RigidBodyAssembly, result: Mapping[str, Any]
-) -> Iterator[tuple[int | None, PhysicsState]]:
+def _planar_graph(model: RigidBodyAssembly, result: Mapping[str, Any]) -> ResolvedRigidBodyAssembly:
     mechanism = result["mechanism"]
-    is_cam = "cam_geometry" in result
-    scale = _metres_per_unit(mechanism["units"]) if is_cam else 1.0
     expected = {j["id"]: j for j in mechanism["joints"]}
     resolved = model.resolve()
     joints = {item.joint.name: item.joint for item in resolved.joints}
-    if joints.keys() != expected.keys() or (not is_cam and not resolved.has_closed_loops):
+    if joints.keys() != expected.keys() or (
+        "cam_geometry" not in result and not resolved.has_closed_loops
+    ):
         raise ValueError("Rebuilt model must contain the original planar joint graph")
     for name, joint in joints.items():
         spec = expected[name]
@@ -109,6 +111,111 @@ def _planar_states(
             () if axis is None else (axis,)
         ):
             raise ValueError(f"Rebuilt planar joint {name!r} changed endpoints or axis")
+    return resolved
+
+
+def apply_planar_drives(
+    model: RigidBodyAssembly,
+    result: Mapping[str, Any],
+    *,
+    cam_joint: str | None = None,
+) -> float:
+    """Register only the prescribed or inferred independent synthesis coordinates."""
+    resolved = _planar_graph(model, result)
+    mechanism = result["mechanism"]
+    coordinates = result["motion"]["joint_coordinates"]
+    sources = {d["joint"]: d["values"] for d in mechanism.get("drivers", ()) if "values" in d}
+    if cam_joint is not None and sources.keys() != {cam_joint}:
+        raise ValueError(f"Chrono CAM requires only the independent cam drive {cam_joint!r}")
+    if not sources:
+        sources = {
+            name: [point[name] for point in coordinates]
+            for name in result["validation"].get("continuation_driver_joint_ids", ())
+        }
+    if not sources:
+        raise ValueError("No independent planar drive was prescribed or inferred by synthesis")
+    if cam_joint is None:
+        mobility = result["validation"]["sampled_mobility_rank_min"]
+        if len(sources) != mobility:
+            raise ValueError(
+                f"Chrono planar verification requires {mobility} independent drives. "
+                f"Synthesis supplied {len(sources)}."
+            )
+
+    scale = _metres_per_unit(mechanism["units"])
+    authored = {drive.dof_id: drive for drive in resolved.drives}
+    duration = next(iter(authored.values())).duration if authored else 1.0
+    expected = []
+    for name, values in sources.items():
+        joint = resolved.get_joint(name).joint
+        (dof,) = joint.dofs
+        rotational = JointAxis(dof.axis).is_rotational
+        coordinate_scale = 1.0 if rotational else scale
+        zero = coordinates[0][name]
+        if rotational:
+            # Synthesis compares drive angles modulo a turn. Align the first authored
+            # angle to the SDK reference without changing the subsequent winding.
+            zero += math.tau * round((values[0] - zero) / math.tau)
+        points = tuple((value - zero) * coordinate_scale for value in values)
+        key = joint.dof_id(dof)
+        if drive := authored.pop(key, None):
+            existing = drive.waypoints or (drive.initial_position, drive.final_position)
+            x = np.linspace(0, 1, len(points))
+            y = np.linspace(0, 1, len(existing))
+            stations = np.union1d(x, y)
+            if drive.duration != duration or not np.allclose(
+                np.interp(stations, x, points),
+                np.interp(stations, y, existing),
+                rtol=0,
+                atol=1e-8,
+            ):
+                raise ValueError(f"Authored drive on {key!r} disagrees with the synthesis input")
+        else:
+            expected.append((joint, dof, points))
+    if authored:
+        raise ValueError(f"Synthesis does not prescribe the extra drives {sorted(authored)}")
+    for joint, dof, points in expected:
+        model.drive(
+            f"synthesis_{joint.name}",
+            joint,
+            dof,
+            initial_position=points[0],
+            final_position=points[-1],
+            duration=duration,
+            waypoints=points,
+        )
+    return duration
+
+
+def synthesis_stations(result: Mapping[str, Any]) -> tuple[tuple[float, int | None], ...]:
+    """Normalized drive times and their associated target waypoint, if any."""
+    motion = result["motion"]
+    count = len(motion["joint_coordinates"]) - 1
+    stations: list[tuple[float, int | None]] = [(i / count, i) for i in range(count + 1)]
+    stations.extend(
+        ((sample["interval"] + sample["fraction"]) / count, None)
+        for sample in motion["intermediate"]
+    )
+    return tuple(sorted(stations, key=lambda station: station[0]))
+
+
+def _planar_states(
+    model: RigidBodyAssembly, result: Mapping[str, Any]
+) -> Iterator[tuple[int | None, PhysicsState]]:
+    resolved = _planar_graph(model, result)
+    solved = model._solved_poses
+    if solved is not None and solved.synthesis is not None:
+        digest, indices = solved.synthesis
+        if digest != result["task_digest"]:
+            raise ValueError("Requested motion belongs to a different synthesis task")
+        yield from zip(indices, solved.motion, strict=True)
+        return
+
+    mechanism = result["mechanism"]
+    is_cam = "cam_geometry" in result
+    scale = _metres_per_unit(mechanism["units"]) if is_cam else 1.0
+    expected = {j["id"]: j for j in mechanism["joints"]}
+    joints = {item.joint.name: item.joint for item in resolved.joints}
 
     motion = result["motion"]
     waypoints = motion["body_poses"]
@@ -161,6 +268,14 @@ def planar_motion_states(
         yield state
 
 
+def load_planar_result(task: Path, result_path: Path, *, cam: bool) -> dict[str, Any]:
+    result = json.loads(result_path.read_text())
+    if hashlib.sha256(task.read_bytes()).hexdigest() != result["task_digest"]:
+        name = "Cam" if cam else "Planar"
+        raise ValueError(f"{name} task changed since synthesis")
+    return result
+
+
 def verify_planar_motion(
     ctx: TestContext,
     task: Path,
@@ -169,14 +284,12 @@ def verify_planar_motion(
     *,
     preview_path: Path | None = None,
     cam: bool = False,
+    contact: RollerContact | None = None,
 ) -> None:
-    """Check saved planar or cam motion and target poses on the rebuilt SDK model."""
-    raw = task.read_bytes()
-    spec = json.loads(raw)
-    result = json.loads(result_path.read_text())
+    """Check the rebuilt planar or cam motion against the original targets."""
+    spec = json.loads(task.read_bytes())
+    result = load_planar_result(task, result_path, cam=cam)
     label = "cam" if cam else "planar"
-    if hashlib.sha256(raw).hexdigest() != result["task_digest"]:
-        raise ValueError(f"{label.capitalize()} task changed since synthesis")
     accepted = result["status"] == "success"
     if cam and accepted:
         accepted = result["validation"]["cam"]["cam_contact_pass"]
@@ -200,7 +313,16 @@ def verify_planar_motion(
         ):
             raise ValueError("Each planar target frame must belong to its declared body")
     ground = next(body["id"] for body in spec["bodies"] if body.get("ground"))
+    native = ctx.model._solved_poses is not None and ctx.model._solved_poses.synthesis is not None
+    task_ground = np.eye(4)
+    if native:
+        ground_pose = next(
+            body["pose"] for body in result["mechanism"]["bodies"] if body.get("ground")
+        )
+        x, y, yaw = ground_pose
+        task_ground = _frame_matrix(JointFrame((x * scale, y * scale, 0), (0, 0, yaw)))
     position_error = angle_error = 0.0
+    gap = penetration = 0.0
     count = 0
     frames = []
     achieved = []
@@ -209,6 +331,10 @@ def verify_planar_motion(
     )
     for index, state in _planar_states(ctx.model, result):
         count += 1
+        if contact is not None:
+            signed_gap = contact.gap(state)
+            gap = max(gap, signed_gap)
+            penetration = max(penetration, -signed_gap)
         if preview_path is not None:
             bodies = {}
             for name in state.body_poses:
@@ -226,7 +352,16 @@ def verify_planar_motion(
                 achieved.append((pose @ _frame_matrix(frame.frame))[:3, 3].tolist())
         if index is None:
             continue
-        base_inverse = np.linalg.inv(state.matrix(ground))
+        base_inverse = task_ground @ np.linalg.inv(state.matrix(ground))
+        if not declared and native:
+            # Drive-only tasks have no TCP target. Check the independently solved branch.
+            for body, (x, y, yaw) in result["motion"]["body_poses"][index]["bodies"].items():
+                pose = base_inverse @ state.matrix(body)
+                position_error = max(
+                    position_error, float(np.linalg.norm(pose[:2, 3] - np.array([x, y]) * scale))
+                )
+                angle = math.atan2(pose[1, 0], pose[0, 0]) - yaw
+                angle_error = max(angle_error, abs(math.remainder(angle, math.tau)))
         for target, frame in zip(declared, targets, strict=True):
             pose = base_inverse @ state.matrix(target["body"]) @ _frame_matrix(frame.frame)
             if "positions" in target:
@@ -240,16 +375,30 @@ def verify_planar_motion(
                 angle = math.atan2(pose[1, 0], pose[0, 0]) - target["orientations"][index]
                 angle_error = max(angle_error, abs(math.remainder(angle, math.tau)))
     options = result["mechanism"]["options"] if cam else spec.get("options", {})
+    position_limit = options.get("trajectory_tolerance", 0.001) * scale
+    angle_limit = options.get("orientation_tolerance", 0.05)
     ctx.record_metric(f"{label} waypoint position error", position_error, unit="m")
     ctx.record_metric(f"{label} waypoint orientation error", angle_error, unit="rad")
     ctx.check(
         f"{label} waypoint position",
-        position_error <= options.get("trajectory_tolerance", 0.001) * scale,
+        position_error <= position_limit,
+        f"Maximum waypoint position error {position_error:.6g} m exceeds {position_limit:.6g} m.",
     )
     ctx.check(
-        f"{label} waypoint orientation", angle_error <= options.get("orientation_tolerance", 0.05)
+        f"{label} waypoint orientation",
+        angle_error <= angle_limit,
+        f"Maximum waypoint yaw error {angle_error:.6g} rad exceeds {angle_limit:.6g} rad.",
     )
     ctx.check("cam motion" if cam else "planar loop motion", count > 1)
+    if contact is not None:
+        ctx.record_metric("cam roller maximum gap", gap, unit="m")
+        ctx.record_metric("cam roller maximum penetration", penetration, unit="m")
+        ctx.check(
+            "cam roller contact on the physical profile",
+            gap <= contact.gap_tolerance and penetration <= contact.penetration_tolerance + 1e-8,
+            f"Maximum gap {gap:.6g} m and penetration {penetration:.6g} m. "
+            f"Limits are {contact.gap_tolerance:.6g} m and {contact.penetration_tolerance:.6g} m.",
+        )
     if preview_path is not None and ctx.report().passed:
         preview: dict[str, Any] = {"schema_version": 1, "body_frames": frames}
         if path_target is not None:

@@ -22,10 +22,10 @@ The agent does these steps for each run:
 4. It runs the tools and gives the results to the model.
 5. It repeats the loop until the current workspace compiles.
 6. It waits for a visible final response from the model.
-7. It saves the final status and the USDZ path.
+7. It saves the final status and the artifact path.
 
-The loop has a turn limit. It also stops after three empty model responses. A run fails if the
-model stops before a current compile. A run also fails if the compile does not make a USDZ file.
+The loop has a turn limit. It also stops after three empty model responses. Success requires
+a current compile and an exported USDZ or FCStd file.
 
 ## Prompts and tools
 
@@ -43,6 +43,8 @@ The model has these local tools:
 - `edit` and `write` change workspace files.
 - `exec_command` and `write_stdin` run short local inspections.
 - `compile` builds, checks, and exports the current object.
+- `synthesize_trajectory`, `synthesize_planar_mechanism`, and `synthesize_cam_mechanism`
+  prepare motion tasks and register their results for compile verification.
 
 Independent read operations can run at the same time. File changes, shell commands, and compile
 operations run in sequence. Tool paths stay in the run workspace. Read operations can also use
@@ -63,12 +65,13 @@ object_model = build_object_model()
 def run_tests() -> TestReport: ...
 ```
 
-The worker loads `main.py`. It runs the authored tests and the compiler tests. It then exports the
-USDZ file. The worker returns a short set of compile signals to the model. The command line
-interface and the run files contain the full result.
+The worker loads `main.py` and selects the run's export format. The USDZ path runs checks before
+export. The FCStd path exports and reopens the file so Chrono can solve motion before authored
+checks run. See the [format selection guide](../src/articraft/sdk/docs/common/51_freecad_export.md).
 
-The agent saves a digest after each successful compile. A workspace change makes that compile
-old. Thus, the agent cannot publish an old USDZ file after a new edit fails.
+The model receives compile signals. The command line interface and run record retain the
+result. The agent saves a digest after each successful compile and publishes only an artifact
+that matches the current workspace.
 
 ## Run files
 
