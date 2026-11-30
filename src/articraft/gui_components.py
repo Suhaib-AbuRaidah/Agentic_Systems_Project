@@ -51,7 +51,7 @@ QComboBox QAbstractItemView {
     background: #394658; color: #f5f8fc; border: 1px solid #6d7e94;
     selection-background-color: #406084; padding: 4px;
 }
-QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus { border-color: #8cb6f6; }
+QPlainTextEdit:focus, QLineEdit:focus, QComboBox:focus { border-color: #78a9ff; }
 QPlainTextEdit#log {
     background: #263140; color: #e6eef8; border: 0; border-radius: 6px;
     font-family: "DejaVu Sans Mono", monospace; font-size: 12px;
@@ -61,9 +61,10 @@ QPushButton, QToolButton {
     padding: 6px 11px; min-height: 19px; font-weight: 550;
 }
 QPushButton:hover, QToolButton:hover { background: #536b89; }
-QPushButton:focus, QToolButton:focus { border-color: #8cb6f6; }
-QPushButton#generate { background: #96bafa; color: #102038; font-weight: 700; }
-QPushButton#generate:hover { background: #b2ceff; }
+QPushButton:focus, QToolButton:focus { border-color: #78a9ff; }
+QPushButton#generate { background: #78a9ff; color: #102038; font-weight: 700; }
+QPushButton#generate:hover { background: #8cb6f6; }
+QPushButton#generate:focus { border-color: #102038; }
 QPushButton:disabled, QToolButton:disabled, QPushButton#generate:disabled {
     background: #3d4a5e; color: #b7c4d7;
 }
@@ -79,7 +80,9 @@ QListWidget::item {
     border-bottom: 1px solid #414f62;
 }
 QListWidget::item:hover { background: #344050; }
-QListWidget::item:selected { background: #406084; color: #f5f8fc; }
+QListWidget::item:selected {
+    background: #324459; color: #f5f8fc; border-left: 3px solid #78a9ff; padding-left: 6px;
+}
 QSplitter::handle { background: #56677e; }
 QSplitter::handle:hover { background: #82a8df; }
 QScrollArea { border: 0; }
