@@ -28,6 +28,7 @@ class GenerationRequest:
     artifact_format: ArtifactFormat
     output_dir: Path
     image: Path | None
+    source_run: Path | None = None
 
 
 class GenerationWorker(QThread):
@@ -76,6 +77,7 @@ class GenerationWorker(QThread):
                 artifact_format=request.artifact_format,
                 output_dir=request.output_dir,
                 image=request.image,
+                source_run=request.source_run,
                 on_event=self.progress.emit,
             )
         finally:

@@ -56,6 +56,10 @@ Select a past run to read its conversation, open its folder, or launch its viewe
 the existing browser viewer. FCStd opens the standalone Chrono viewer from an Articraft
 checkout with its native dependencies installed. [Chrono viewer setup](Project_extra_tools/freecad_chrono/README.md#watch-an-sdk-export-in-chrono)
 
+When a generation succeeds or you select a completed run with saved source, click
+**Edit object** in the main window. Describe the change and click **Generate revision**.
+Articraft copies the source into a new run and compiles the revision. The original stays in history.
+
 ## Use a reference image
 
 Pass one local image when you want Articraft to reconstruct an object:
@@ -84,7 +88,11 @@ print(result.artifact)
 ```
 
 Use `await articraft.generate_async(...)` in an asynchronous application. You can pass the
-same options to both functions.
+same options to both functions. To revise a saved run, pass its directory as `source_run`:
+
+```python
+revision = articraft.generate("Widen the lamp base", source_run=result.run_dir)
+```
 
 ## Export to FreeCAD
 

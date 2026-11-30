@@ -8,13 +8,23 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness import GOOD_MAIN_PY, ScriptedModel, WarmEnvironment, calls, run, text, tool_call
+from harness import (
+    GOOD_MAIN_PY,
+    ModelQuery,
+    Response,
+    ScriptedModel,
+    WarmEnvironment,
+    calls,
+    run,
+    text,
+    tool_call,
+)
 from pydantic import ValidationError
 
 import articraft
 from articraft import api
 from articraft.agent import events
-from articraft.agent.record import Record
+from articraft.agent.record import Record, read_conversation
 from articraft.compiler.result import CompilePayload
 from articraft.settings import Settings, get_settings
 
@@ -204,6 +214,68 @@ def test_generate_end_to_end_with_scripted_model(monkeypatch, tmp_path: Path) ->
     assert isinstance(seen[-1], events.RunFinished)
     assert seen[-1].status == "success"
     assert model.close_calls == 1
+
+
+def test_generate_revision_edits_a_copy_and_compiles_it(monkeypatch, tmp_path: Path) -> None:
+    main = GOOD_MAIN_PY.replace(
+        "from build123d import Box",
+        "from build123d import Box\nfrom dimensions import WIDTH",
+    ).replace("Box(0.2, 0.2, 0.1)", "Box(WIDTH, 0.2, 0.1)")
+    dimensions = "from pathlib import Path\nWIDTH = float(Path('assets/width.txt').read_text())\n"
+
+    def create_source(query: ModelQuery) -> Response:
+        assert "build the requested object" in query.messages[-1]["content"]
+        assert "revise the existing object" not in query.messages[-1]["content"]
+        return calls(
+            tool_call("write", {"path": "main.py", "content": main}),
+            tool_call("write", {"path": "dimensions.py", "content": dimensions}),
+            tool_call("write", {"path": "assets/width.txt", "content": "0.2"}),
+        )
+
+    def revise_source(query: ModelQuery) -> Response:
+        task = query.messages[-1]["content"]
+        assert "revise the existing object" in task
+        assert "preserve unrelated geometry, joints, mates, and motion" in task
+        assert "Widen the box" in task
+        return calls(
+            tool_call("read", {"path": "main.py"}),
+            tool_call("read", {"path": "dimensions.py"}),
+        )
+
+    source_model = ScriptedModel([create_source, calls(tool_call("compile")), text("Box built")])
+    edit_model = ScriptedModel(
+        [
+            revise_source,
+            calls(
+                tool_call(
+                    "edit", {"path": "assets/width.txt", "old_text": "0.2", "new_text": "0.3"}
+                )
+            ),
+            calls(tool_call("compile")),
+            text("Box widened"),
+        ]
+    )
+    models = iter((source_model, edit_model))
+    monkeypatch.setattr(api, "create_model", lambda settings: next(models))
+    monkeypatch.setattr(api, "LocalWorkspace", WarmEnvironment)
+    monkeypatch.setattr(api, "get_settings", lambda: Settings(openai_api_key="sk-test"))
+
+    source = articraft.generate("Build a box", output_dir=tmp_path)
+    assert source.succeeded and source.artifact is not None
+    original_artifact = source.artifact.read_bytes()
+    revision = articraft.generate("Widen the box", output_dir=tmp_path, source_run=source.run_dir)
+
+    assert revision.succeeded and revision.artifact is not None
+    assert revision.run_dir != source.run_dir
+    assert revision.artifact.read_bytes() != original_artifact
+    assert source.artifact.read_bytes() == original_artifact
+    assert (revision.run_dir / "workspace" / "main.py").read_text() == main
+    assert (revision.run_dir / "workspace" / "assets" / "width.txt").read_text() == "0.3"
+    assert (source.run_dir / "workspace" / "assets" / "width.txt").read_text() == "0.2"
+    assert Record.load(revision.run_dir / "record.json").source_run_id == source.run_id
+    assert "Box built" not in str(read_conversation(revision.run_dir / "conversation.jsonl"))
+    source_model.assert_exhausted()
+    edit_model.assert_exhausted()
 
 
 def test_error_result_has_no_artifact() -> None:

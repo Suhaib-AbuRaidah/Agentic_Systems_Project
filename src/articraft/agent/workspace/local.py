@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -26,6 +27,7 @@ class LocalWorkspaceConfig(BaseModel):
     timeout_seconds: float = Field(default=DEFAULT_COMPILE_TIMEOUT_SECONDS, gt=0.0)
     physics_enabled: bool = False
     artifact_format: ArtifactFormat = "auto"
+    source_run: Path | None = None
 
 
 DEFAULT_MAIN_PY = """from build123d import Box
@@ -56,15 +58,35 @@ class LocalWorkspace:
     def create_run(self, run_id: str) -> Path:
         run_id = _validate_run_id(run_id)
         run_dir = self.config.output_dir / run_id
-        if run_dir.exists():
-            raise FileExistsError(f"run already exists: {run_id}")
+        source_run = self.config.source_run
+        if source_run is not None:
+            source_run = source_run.expanduser().resolve()
+            if not (source_run / "workspace" / "main.py").is_file():
+                raise FileNotFoundError(f"Source run is missing workspace/main.py: {source_run}")
+            if run_dir.parent.resolve().is_relative_to(source_run):
+                raise ValueError("Revision output directory must be outside the source run")
 
-        (run_dir / "workspace").mkdir(parents=True)
-        (run_dir / "result").mkdir()
-        _link_sdk_docs(run_dir / "workspace")
-        run_dir.joinpath("workspace", "main.py").write_text(DEFAULT_MAIN_PY, encoding="utf-8")
-        (run_dir / "conversation.jsonl").touch()
-        Record(run_id=run_id).save(run_dir / "record.json")
+        try:
+            run_dir.mkdir(parents=True)
+        except FileExistsError as exc:
+            raise FileExistsError(f"run already exists: {run_id}") from exc
+
+        workspace = run_dir / "workspace"
+        try:
+            if source_run is None:
+                workspace.mkdir()
+                (workspace / "main.py").write_text(DEFAULT_MAIN_PY, encoding="utf-8")
+            else:
+                _copy_revision_workspace(source_run, run_dir)
+            _link_sdk_docs(workspace)
+            (run_dir / "result").mkdir()
+            (run_dir / "conversation.jsonl").touch()
+            Record(run_id=run_id, source_run_id=source_run.name if source_run else "").save(
+                run_dir / "record.json"
+            )
+        except Exception:
+            shutil.rmtree(run_dir, ignore_errors=True)
+            raise
         return run_dir
 
     def compile_path(self, run_dir: Path | str) -> CompilePayload:
@@ -155,8 +177,32 @@ def _validate_run_id(run_id: str) -> str:
 
 def _link_sdk_docs(workspace: Path) -> None:
     docs_dir = workspace / "docs"
-    docs_dir.mkdir()
+    docs_dir.mkdir(exist_ok=True)
     docs_dir.joinpath("sdk").symlink_to(package_dir / "sdk" / "docs", target_is_directory=True)
+
+
+def _copy_revision_workspace(source_run: Path, run_dir: Path) -> None:
+    source = (source_run / "workspace").resolve()
+
+    def ignored(directory: str, names: list[str]) -> set[str]:
+        folder = Path(directory)
+        skip = {name for name in names if name == "__pycache__" or name.endswith(".pyc")}
+        if folder == source / "docs":
+            skip.add("sdk")
+        for name in set(names) - skip:
+            path = folder / name
+            if path.is_symlink():
+                target = path.resolve()
+                if not target.is_relative_to(source) or not target.is_file():
+                    raise ValueError(f"Cannot copy workspace link: {path.relative_to(source)}")
+        return skip
+
+    shutil.copytree(source, run_dir / "workspace", ignore=ignored)
+    synthesis_request = source_run / "trajectory_request.json"
+    if synthesis_request.is_symlink():
+        raise ValueError(f"Cannot copy source synthesis request link: {synthesis_request.name}")
+    if synthesis_request.is_file():
+        shutil.copy2(synthesis_request, run_dir / synthesis_request.name)
 
 
 @dataclass(frozen=True)

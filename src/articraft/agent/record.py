@@ -15,9 +15,13 @@ class Record:
     result: str = ""
     cost: float = 0.0
     token_usage: dict[str, int] = field(default_factory=dict)
+    source_run_id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        if not self.source_run_id:
+            del data["source_run_id"]
+        return data
 
     @classmethod
     def load(cls, path: Path) -> Record:

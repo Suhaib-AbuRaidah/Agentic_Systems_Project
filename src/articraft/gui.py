@@ -86,6 +86,7 @@ class MainWindow(QMainWindow):
         self._started: float | None = None
         self._duration: float | None = None
         self._status = "Ready"
+        self._last_prompt = ""
         self._viewers: dict[Path, QProcess] = {}
 
         root = QSplitter(Qt.Orientation.Horizontal)
@@ -141,6 +142,13 @@ class MainWindow(QMainWindow):
         self.status.setAccessibleName("Generation status")
         heading.addWidget(self.status)
         top.addLayout(heading, 1)
+        self.edit_object = QPushButton("Edit object")
+        self.edit_object.setObjectName("editObject")
+        self.edit_object.setCheckable(True)
+        self.edit_object.setEnabled(False)
+        self.edit_object.setToolTip("Select a completed object with saved source to edit")
+        self.edit_object.toggled.connect(self._toggle_edit_object)
+        top.addWidget(self.edit_object)
         self.tokens = self._metric(top, "Tokens")
         self.cost = self._metric(top, "Cost")
         self.elapsed = self._metric(top, "Elapsed")
@@ -266,7 +274,7 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.cancel)
         self.generate = QPushButton("Generate")
         self.generate.setObjectName("generate")
-        self.generate.setToolTip("Generate the assembly (Ctrl+Enter)")
+        self.generate.setToolTip("Generate a new object in a separate run (Ctrl+Enter)")
         self.generate.clicked.connect(self._generate)
         actions.addWidget(self.generate)
         layout.addLayout(actions)
@@ -287,10 +295,28 @@ class MainWindow(QMainWindow):
         self.image_name.setToolTip(str(image) if image else "")
         self.remove_image.setVisible(image is not None)
 
+    def _toggle_edit_object(self, enabled: bool) -> None:
+        if enabled and self.prompt.toPlainText().strip() == self._last_prompt:
+            self.prompt.clear()
+        self.prompt.setPlaceholderText(
+            "Describe what to change in this object…"
+            if enabled
+            else "Describe what to build and how it should move…"
+        )
+        self.generate.setText("Generate revision" if enabled else "Generate")
+        self.generate.setToolTip(
+            "Generate a revision of the selected object (Ctrl+Enter)"
+            if enabled
+            else "Generate a new object in a separate run (Ctrl+Enter)"
+        )
+        if enabled:
+            self.prompt.setFocus()
+
     def _generate(self) -> None:
         prompt = self.prompt.toPlainText().strip()
         if self._worker is not None or not prompt:
             return
+        source_run = self._selection()[0] if self.edit_object.isChecked() else None
         request = GenerationRequest(
             prompt,
             cast(api.Provider, self.provider.currentData()),
@@ -298,7 +324,9 @@ class MainWindow(QMainWindow):
             cast(ArtifactFormat, self.format.currentData()),
             self.output_dir,
             self._image,
+            source_run=source_run,
         )
+        self._last_prompt = prompt
         self.show_current()
         self.live.clear()
         message = prompt + (f"\n\nReference image · {self._image.name}" if self._image else "")
@@ -308,7 +336,7 @@ class MainWindow(QMainWindow):
         self._duration = None
         self._active_compile = None
         self._started = time.monotonic()
-        self._status = "Starting generation…"
+        self._status = "Starting revision…" if source_run is not None else "Starting generation…"
         self.viewer_notice.hide()
         worker = self._worker = GenerationWorker(request)
         worker.progress.connect(self._event)
@@ -427,6 +455,7 @@ class MainWindow(QMainWindow):
 
     def show_current(self) -> None:
         self._history_path = None
+        self.edit_object.setChecked(False)
         with QSignalBlocker(self.history):
             self.history.setCurrentRow(-1)
         self.chat.setCurrentWidget(self.live)
@@ -439,6 +468,7 @@ class MainWindow(QMainWindow):
         if item is None:
             return
         self._history_path = Path(item.data(Qt.ItemDataRole.UserRole))
+        self.edit_object.setChecked(False)
         self.viewer_notice.hide()
         self.replay.clear()
         try:
@@ -480,6 +510,21 @@ class MainWindow(QMainWindow):
         self.elapsed.setToolTip("Elapsed wall time for this generation session")
 
         artifact = recorded_artifact(run, record.result) if run is not None else None
+        can_edit = (
+            not busy
+            and record.status == "success"
+            and artifact is not None
+            and run is not None
+            and (run / "workspace" / "main.py").is_file()
+        )
+        if not can_edit:
+            self.edit_object.setChecked(False)
+        self.edit_object.setEnabled(can_edit)
+        self.edit_object.setToolTip(
+            "Use this object's source to generate a revision"
+            if can_edit
+            else "Select a completed object with saved source to edit"
+        )
         self.artifact_row.setVisible(run is not None)
         self.artifact_name.setText(artifact.name if artifact else "Run files")
         self.artifact_name.setToolTip(str(artifact or run) if run is not None else "")

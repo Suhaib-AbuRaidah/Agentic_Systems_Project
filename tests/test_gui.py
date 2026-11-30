@@ -72,6 +72,9 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
             run_id=run_dir.name, status="running", cost=0.014, token_usage={"total_tokens": 408}
         )
         record.save(run_dir / "record.json")
+        source = run_dir / "workspace" / "main.py"
+        source.parent.mkdir()
+        source.touch()
         artifact.parent.mkdir()
         (artifact.parent / ".compile-progress.json").write_text(
             json.dumps({"current_phase": "checking motion"})
@@ -141,6 +144,10 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
         )
 
     monkeypatch.setattr(api, "generate_async", generate)
+    assert window.edit_object.text() == "Edit object"
+    assert not window.edit_object.isEnabled()
+    window.edit_object.click()
+    assert not window.edit_object.isChecked()
     assert window.model.text() == "configured"
     window.model.setText("custom-model")
     window.format.setCurrentIndex(window.format.findData("fcstd"))
@@ -154,6 +161,7 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
         )
     )
     assert window.cancel.isEnabled()
+    assert not window.edit_object.isEnabled()
     assert window.tokens.text() == "408" and window.cost.text() == "$0.014"
     assert received == {
         "prompt": prompt,
@@ -162,11 +170,16 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
         "artifact_format": "fcstd",
         "output_dir": tmp_path,
         "image": reference,
+        "source_run": None,
     }
     release.set()
     _wait(lambda: window._worker is None)
     assert window.elapsed.text() == "0.5s"
     assert window.viewer.text() == "Open Chrono viewer"
+    assert window.edit_object.isEnabled()
+    window.edit_object.click()
+    assert window.generate.text() == "Generate revision"
+    assert not window.prompt.toPlainText()
     card = window.live.tools["compile1"]
     assert "Passed" in card.button.text()
     card.button.click()
@@ -174,6 +187,7 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
 
     window.history.setCurrentRow(0)
     _wait(lambda: "compile1" in window.replay.tools)
+    assert window.edit_object.isEnabled() and not window.edit_object.isChecked()
     history_card = window.replay.tools["compile1"]
     history_card.button.click()
     assert history_card.log is not None and "All joints validated" in history_card.log.toPlainText()
@@ -183,6 +197,53 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
     assert args[-1] == str(artifact) and Path(args[-2]).name == "view.py"
     _, args = viewer_command(run_dir, artifact.with_suffix(".usdz"))
     assert args == ["-u", "-m", "articraft.app", "view", str(run_dir)]
+
+
+@pytest.mark.parametrize("edit_mode", [False, True], ids=["new-object", "revision"])
+def test_desktop_generates_from_the_selected_completed_run_only_in_edit_mode(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit_mode: bool
+) -> None:
+    for name in ("aaa-editable", "bbb-artifact-only"):
+        run_dir = tmp_path / name
+        artifact = run_dir / "result" / "object.usdz"
+        artifact.parent.mkdir(parents=True)
+        artifact.touch()
+        Record(run_id=name, status="success", result="result/object.usdz").save(
+            run_dir / "record.json"
+        )
+    source = tmp_path / "aaa-editable"
+    (source / "workspace").mkdir()
+    (source / "workspace" / "main.py").touch()
+    received = []
+    release = threading.Event()
+
+    async def generate(prompt: str, **options: Any) -> api.GenerationResult:
+        received.append((prompt, options["source_run"]))
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        revision = tmp_path / "revision"
+        return api.GenerationResult("error", revision, None, revision.name, error="Test failure")
+
+    monkeypatch.setattr(api, "generate_async", generate)
+    window.refresh_history()
+    window.history.setCurrentRow(0)
+    assert not window.edit_object.isEnabled()
+    window.history.setCurrentRow(1)
+    assert window.edit_object.isEnabled()
+    window.prompt.setPlainText("Shorten the base")
+    if edit_mode:
+        window.edit_object.click()
+    assert window.edit_object.isChecked() == edit_mode
+    window.generate.click()
+    try:
+        _wait(lambda: bool(received))
+        assert received == [("Shorten the base", source if edit_mode else None)]
+        assert not window.edit_object.isEnabled()
+    finally:
+        release.set()
+    _wait(lambda: window._worker is None)
+    assert not window.edit_object.isEnabled()
+    assert window.generate.text() == "Generate"
 
 
 def test_desktop_cancel_waits_for_cleanup_without_blocking(

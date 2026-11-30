@@ -57,6 +57,40 @@ def test_create_run_seeds_an_editable_scaffold_and_docs(tmp_path) -> None:
     assert Record.load(run_dir / "record.json") == Record(run_id="seeded")
 
 
+def test_revision_keeps_synthesis_inputs_and_starts_with_fresh_results(tmp_path: Path) -> None:
+    source = LocalWorkspace(output_dir=tmp_path).create_run("source")
+    task = source / "workspace" / "cam_task.json"
+    task.write_text("{}")
+    (source / "workspace" / "linked_task.json").symlink_to(task)
+    output = source / "workspace" / "cam_output"
+    output.mkdir()
+    (output / "result.json").write_text('{"status": "success"}')
+    request = {"kind": "cam", "task": "cam_task.json", "output": "cam_output"}
+    (source / "trajectory_request.json").write_text(json.dumps(request))
+    (source / "result" / "old.FCStd").touch()
+
+    revision = LocalWorkspace(output_dir=tmp_path, source_run=source).create_run("revision")
+    workspace = revision / "workspace"
+    assert (workspace / "docs" / "sdk").is_symlink()
+    assert not (workspace / "linked_task.json").is_symlink()
+    assert (workspace / "linked_task.json").read_text() == "{}"
+    assert (workspace / "cam_output" / "result.json").is_file()
+    assert json.loads((revision / "trajectory_request.json").read_text()) == request
+    assert not list((revision / "result").iterdir())
+
+
+def test_revision_rejects_missing_source_and_external_workspace_links(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    workspace = LocalWorkspace(output_dir=tmp_path, source_run=source)
+    with pytest.raises(FileNotFoundError, match=r"missing workspace/main\.py"):
+        workspace.create_run("revision")
+    LocalWorkspace(output_dir=tmp_path).create_run("source")
+    (source / "workspace" / "external.json").symlink_to(source / "record.json")
+    with pytest.raises(ValueError, match=r"Cannot copy workspace link: external\.json"):
+        workspace.create_run("revision")
+    assert not (tmp_path / "revision").exists()
+
+
 def test_cold_worker_requires_trajectory_frames_after_synthesis_registration(tmp_path) -> None:
     env = LocalWorkspace(output_dir=tmp_path)
     run_dir = env.create_run("trajectory-contract")
