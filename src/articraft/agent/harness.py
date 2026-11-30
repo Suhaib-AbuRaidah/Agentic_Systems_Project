@@ -135,8 +135,19 @@ class Agent:
         record.result = ""
         record.save(record_path)
 
-        task = _read_prompt("task.md", include_images=supports_images).replace(
-            "{{ prompt }}", prompt
+        workspace_task = "Edit `main.py` in the run workspace and build the requested object."
+        if record.source_run_id:
+            workspace_task = (
+                "Edit `main.py` in the run workspace to revise the existing object. Read it "
+                "and its relevant local files before editing. Apply the requested changes and "
+                "preserve unrelated geometry, joints, mates, and motion. Keep existing checks "
+                "that still apply. Reuse registered synthesis targets unless the request "
+                "changes them."
+            )
+        task = (
+            _read_prompt("task.md", include_images=supports_images)
+            .replace("{{ workspace_task }}", workspace_task)
+            .replace("{{ prompt }}", prompt)
         )
         task_message: dict[str, Any] = {"role": "user", "content": task}
         recorded_task = task_message
@@ -740,6 +751,10 @@ def _save_input_image(run_dir: Path, image: PreparedImage) -> str:
 
 def _save_workspace_reference(workspace: Path, image: PreparedImage) -> str:
     relative = Path("reference").with_suffix(image.suffix)
+    index = 2
+    while workspace.joinpath(relative).exists():
+        relative = Path(f"reference-{index}{image.suffix}")
+        index += 1
     workspace.joinpath(relative).write_bytes(image.data)
     return relative.as_posix()
 

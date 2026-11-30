@@ -62,6 +62,7 @@ QPushButton, QToolButton {
 }
 QPushButton:hover, QToolButton:hover { background: #536b89; }
 QPushButton:focus, QToolButton:focus { border-color: #78a9ff; }
+QPushButton#editObject:checked { background: #324459; border-color: #78a9ff; }
 QPushButton#generate { background: #78a9ff; color: #102038; font-weight: 700; }
 QPushButton#generate:hover { background: #8cb6f6; }
 QPushButton#generate:focus { border-color: #102038; }

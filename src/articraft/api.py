@@ -65,6 +65,7 @@ def generate(
     image: Path | str | None = None,
     output_dir: Path | str | None = None,
     artifact_format: ArtifactFormat | None = None,
+    source_run: Path | str | None = None,
     on_event: EventHandler | None = None,
 ) -> GenerationResult:
     """Generate an object and block until the run finishes.
@@ -74,6 +75,7 @@ def generate(
     failure is returned as a result with ``status == "error"``; invalid input
     and failures before a run completes raise exceptions. Event-handler errors
     are logged and do not interrupt generation.
+    Pass ``source_run`` to revise a saved Articraft run in a new workspace.
     """
     try:
         asyncio.get_running_loop()
@@ -92,6 +94,7 @@ def generate(
             image=image,
             output_dir=output_dir,
             artifact_format=artifact_format,
+            source_run=source_run,
             on_event=on_event,
         )
     )
@@ -105,6 +108,7 @@ async def generate_async(
     image: Path | str | None = None,
     output_dir: Path | str | None = None,
     artifact_format: ArtifactFormat | None = None,
+    source_run: Path | str | None = None,
     on_event: EventHandler | None = None,
 ) -> GenerationResult:
     """Generate an object on the current event loop.
@@ -114,6 +118,7 @@ async def generate_async(
     allowed to finish before cancellation completes so it is not abandoned in a
     background thread. ``on_event`` runs on the current event loop and must not
     block it.
+    Pass ``source_run`` to revise a saved Articraft run in a new workspace.
     """
     settings, image_path = _resolve_request(
         prompt,
@@ -127,6 +132,7 @@ async def generate_async(
         settings,
         prompt,
         image_path=image_path,
+        source_run=Path(source_run) if source_run is not None else None,
         on_event=on_event,
     )
     return _result_from_payload(payload)
@@ -239,6 +245,7 @@ async def _run_generation(
     prompt: str,
     *,
     image_path: Path | None = None,
+    source_run: Path | None = None,
     on_event: EventHandler | None = None,
 ) -> dict[str, Any]:
     """Run one agent generation against fully resolved settings."""
@@ -247,6 +254,7 @@ async def _run_generation(
         timeout_seconds=settings.compile_timeout_seconds,
         physics_enabled=settings.physics_enabled,
         artifact_format=settings.artifact_format,
+        **({"source_run": source_run} if source_run is not None else {}),
     )
     model_client = create_model(settings)
     agent_kwargs: dict[str, Any] = {"max_turns": settings.max_turns}
