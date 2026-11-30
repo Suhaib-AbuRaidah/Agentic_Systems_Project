@@ -7,6 +7,7 @@ import runpy
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from build123d import Box, Pos
@@ -17,6 +18,48 @@ from articraft.sdk import chrono as chrono_sdk
 from articraft.sdk.freecad_export import export_freecad
 
 EXTRA_TOOLS = Path(__file__).resolve().parents[1] / "Project_extra_tools" / "freecad_chrono"
+
+
+def test_body_highlight_is_optional_and_keeps_existing_traces(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.syspath_prepend(str(EXTRA_TOOLS))
+    from PySide6.QtWidgets import QApplication
+    from view_panel import ControlPanel
+    from view_session import Trace
+
+    app = QApplication.instance() or QApplication([])
+    trace = Trace("tip", "wheel", (0.0, 0.0, 0.0), None)
+    session = SimpleNamespace(
+        engine=SimpleNamespace(bodies={"wheel": object(), "base": object()}, data={"joints": {}}),
+        speed=1.0,
+        steps=[(0.0, {})],
+        playing=False,
+        next_index=None,
+        valid={"time": 0.0},
+        targets=[],
+        traces=[trace],
+        diagnostic="",
+        residuals={},
+    )
+    panel = ControlPanel(session, "Gears", 1.0)
+    assert panel.body.currentData() == "wheel"
+    assert panel.highlighted_body is None
+
+    panel.body.activated.emit(panel.body.currentIndex())
+    assert panel.highlighted_body == "wheel"
+    panel.body.setCurrentIndex(panel.body.findData("base"))
+    panel.body.activated.emit(panel.body.currentIndex())
+    assert panel.highlighted_body == "base"
+    panel.body.setCurrentIndex(0)
+    panel.body.activated.emit(0)
+    assert panel.highlighted_body is None
+    assert not panel.track.isEnabled()
+    assert session.traces == [trace]
+    panel.close()
+    app.processEvents()
 
 
 def test_chrono_viewer_uses_published_artifact_and_body_local_metres(tmp_path: Path) -> None:
@@ -88,12 +131,14 @@ import json
 import math
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+import pychrono as ch
 sys.path[:0] = sys.argv[1:3]
-from view_native import _build_system
+from view_native import _Silhouette, _build_system, _draw_body_highlight
 from view_session import ViewerSession, deviation
 
 assets = Path(sys.argv[3])
-engine, _ = _build_system(assets)
+engine, scene = _build_system(assets)
 wheel = engine.bodies["wheel"]
 assert not wheel.IsFixed()
 assert wheel.GetVisualModel().GetNumShapes() == 1
@@ -128,6 +173,27 @@ assert len(trace.points) == point_count
 assert session.set_position("input.rotZ", 0.25)
 assert not session.diagnostic
 assert math.isclose(wheel.GetRot().e3, -math.sin(0.25), abs_tol=1e-10)
+outline = _Silhouette(scene["visual_meshes"]["wheel"])
+for local_camera, expected_edges in (((0, 0, 0.1), 4), ((0.1, 0.1, 0.1), 6)):
+    camera = wheel.TransformPointLocalToParent(ch.ChVector3d(*local_camera))
+    position = SimpleNamespace(X=camera.x, Y=camera.y, Z=camera.z)
+    viewer = SimpleNamespace(
+        GetActiveCamera=lambda: SimpleNamespace(getAbsolutePosition=lambda: position)
+    )
+    edges = []
+    irr = SimpleNamespace(drawSegment=lambda viewer, a, b, color, depth: edges.append((a, b, depth)))
+    _draw_body_highlight(viewer, wheel, outline, ch, irr)
+    assert len(edges) == expected_edges
+    assert all(depth for _, _, depth in edges)
+    for a, b, _ in edges:
+        a = wheel.TransformPointParentToLocal(a)
+        b = wheel.TransformPointParentToLocal(b)
+        assert all(
+            math.isclose(abs(v), 0.01, abs_tol=2e-6) for v in (a.x, a.y, a.z, b.x, b.y, b.z)
+        )
+        # Face diagonals change two coordinates. The silhouette uses only cube edges.
+        delta = b - a
+        assert sum(abs(v) > 0.01 for v in (delta.x, delta.y, delta.z)) == 1
 assert engine.system.GetNumLinks() >= 4
 assert engine.system.GetNumContacts() == 0
 assert session.reset()

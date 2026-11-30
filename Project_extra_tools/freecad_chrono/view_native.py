@@ -10,6 +10,8 @@ from itertools import cycle, groupby, pairwise
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 
 def extract(source: Path, assets: Path) -> None:
     import FreeCAD as app  # pyright: ignore[reportMissingImports]
@@ -67,6 +69,7 @@ def _build_system(assets: Path, *, show_paths: bool = False) -> tuple[Any, dict[
     scene = json.loads((assets / "scene.json").read_text(encoding="utf-8"))
     data = json.loads((assets / "mechanism.json").read_text(encoding="utf-8"))
     engine = _Assembly(data, None)
+    visual_meshes = scene["visual_meshes"] = {}
     colors = cycle(
         [
             (0.53, 0.59, 0.66),
@@ -80,6 +83,7 @@ def _build_system(assets: Path, *, show_paths: bool = False) -> tuple[Any, dict[
         mesh = ch.ChTriangleMeshConnected()
         if not mesh.LoadWavefrontMesh(str(assets / filename), False, False):
             raise ValueError(f"Could not load the visual mesh of {name!r}")
+        visual_meshes[name] = mesh
         shape = ch.ChVisualShapeTriangleMesh()
         shape.SetMesh(mesh, False)
         shape.SetBackfaceCull(False)
@@ -98,6 +102,50 @@ def _build_system(assets: Path, *, show_paths: bool = False) -> tuple[Any, dict[
             shape.SetNumRenderPoints(257)
             cam.AddVisualShape(shape)
     return engine, scene
+
+
+class _Silhouette:
+    def __init__(self, mesh: Any) -> None:
+        vertices = np.array([(v.x, v.y, v.z) for v in mesh.GetCoordsVertices()]).reshape(-1, 3)
+        faces = np.array(
+            [(f.x, f.y, f.z) for f in mesh.GetIndicesVertexes()], dtype=np.intp
+        ).reshape(-1, 3)
+        # Weld coincident edges even when the display mesh has duplicate vertices at seams.
+        self.vertices, vertex_ids = np.unique(vertices, axis=0, return_inverse=True)
+        faces = vertex_ids.reshape(-1)[faces]
+        triangles = self.vertices[faces]
+        normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+        usable = np.any(normals != 0, axis=1)
+        self.normals = normals[usable]
+        self.offsets = np.einsum("ij,ij->i", self.normals, triangles[usable, 0])
+        edges = faces[usable][:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2)
+        edges.sort(axis=1)
+        self.edges, edge_ids, self.face_counts = np.unique(
+            edges, axis=0, return_inverse=True, return_counts=True
+        )
+        self.edge_ids = edge_ids.reshape(-1)
+
+    def segments(self, local_camera: tuple[float, float, float]) -> np.ndarray:
+        front = np.einsum("ij,j->i", self.normals, local_camera) > self.offsets
+        front_counts = np.bincount(
+            self.edge_ids, weights=np.repeat(front, 3), minlength=len(self.edges)
+        )
+        # Open boundaries and edges between front and back faces form the mesh contour.
+        visible = (self.face_counts == 1) | ((front_counts > 0) & (front_counts < self.face_counts))
+        return self.vertices[self.edges[visible]]
+
+
+def _draw_body_highlight(viewer: Any, body: Any, outline: _Silhouette, ch: Any, irr: Any) -> None:
+    # The base camera getter returns zero for Irrlicht in Chrono 10.
+    position = viewer.GetActiveCamera().getAbsolutePosition()
+    camera = ch.ChVector3d(position.X, position.Y, position.Z)
+    local = body.TransformPointParentToLocal(camera)
+    color = ch.ChColor(0.68, 1.0, 0.28)
+    for start, end in outline.segments((local.x, local.y, local.z)):
+        a = body.TransformPointLocalToParent(ch.ChVector3d(*start))
+        b = body.TransformPointLocalToParent(ch.ChVector3d(*end))
+        # A small depth bias keeps the line visible over its own mesh.
+        irr.drawSegment(viewer, a + (camera - a) * 1e-5, b + (camera - b) * 1e-5, color, True)
 
 
 def _draw_trajectories(viewer: Any, session: Any, ch: Any, irr: Any, size: float) -> None:
@@ -213,6 +261,7 @@ def view(assets: Path, speed: float, *, show_paths: bool = False) -> None:
         panel.move(screen.left() + min(width, max(0, screen.width() - panel.width())), screen.top())
     window.show()
     last_tick = time.monotonic()
+    outlines: dict[str, _Silhouette] = {}
 
     def frame() -> None:
         nonlocal last_tick
@@ -232,6 +281,10 @@ def view(assets: Path, speed: float, *, show_paths: bool = False) -> None:
         viewer.BeginScene()
         viewer.Render()
         _draw_trajectories(viewer, session, ch, irr, size)
+        if (name := panel.highlighted_body) is not None:
+            if name not in outlines:
+                outlines[name] = _Silhouette(scene["visual_meshes"][name])
+            _draw_body_highlight(viewer, engine.bodies[name], outlines[name], ch, irr)
         viewer.EndScene()
 
     timer = QTimer(window)

@@ -29,6 +29,7 @@ class ControlPanel(QWidget):
         super().__init__()
         self.session = session
         self.size = size
+        self.highlighted_body: str | None = None
         self.setWindowTitle(f"Articraft Controls - {label}")
         self.resize(580, 750)
         layout = QVBoxLayout(self)
@@ -104,7 +105,14 @@ class ControlPanel(QWidget):
         trajectory = QGroupBox("Trajectories")
         form = QFormLayout(trajectory)
         self.body = QComboBox()
-        self.body.addItems([name for name in session.engine.bodies if name is not None])
+        self.body.addItem("No body")
+        for name in session.engine.bodies:
+            if name is not None:
+                self.body.addItem(name, name)
+        self.body.setToolTip(
+            "Choose a body to highlight it. Choose No body to clear the highlight."
+        )
+        self.body.activated.connect(self._highlight_body)
         form.addRow("Track body", self.body)
         xyz = QHBoxLayout()
         self.local = [QLineEdit("0") for _ in range(3)]
@@ -112,9 +120,11 @@ class ControlPanel(QWidget):
             field.setAccessibleName(f"Local {name} (m)")
             xyz.addWidget(QLabel(name))
             xyz.addWidget(field)
-        track = QPushButton("Add trace")
-        track.clicked.connect(self._track)
-        xyz.addWidget(track)
+        self.track = QPushButton("Add trace")
+        self.track.clicked.connect(self._track)
+        self.body.currentIndexChanged.connect(self._body_changed)
+        self._body_changed()
+        xyz.addWidget(self.track)
         form.addRow("Local point (m)", xyz)
         self.compare = QComboBox()
         self.compare.addItem("Match target by tracking point")
@@ -235,12 +245,22 @@ class ControlPanel(QWidget):
         prefix = "Target · " if isinstance(curve, Target) else "Trace · "
         self.curves.addItem(prefix + curve.name)
 
+    def _body_changed(self) -> None:
+        self.highlighted_body = None
+        self.track.setEnabled(self.body.currentData() is not None)
+
+    def _highlight_body(self, index: int) -> None:
+        self.highlighted_body = self.body.itemData(index)
+
     def _track(self) -> None:
+        body = self.body.currentData()
+        if body is None:
+            return
         try:
             x, y, z = (float(field.text()) for field in self.local)
             index = self.compare.currentIndex()
             target = self.session.targets[index - 1] if index > 0 else None
-            trace = self.session.add_trace(self.body.currentText(), (x, y, z), target=target)
+            trace = self.session.add_trace(body, (x, y, z), target=target)
         except ValueError as exc:
             self.error.setText(str(exc))
             return
@@ -258,7 +278,7 @@ class ControlPanel(QWidget):
         with QSignalBlocker(self.visible):
             self.visible.setChecked(curve is not None and curve.visible)
         if curve is not None:
-            self.body.setCurrentText(curve.body)
+            self.body.setCurrentIndex(self.body.findData(curve.body))
             for field, value in zip(self.local, curve.point, strict=True):
                 field.setText(f"{value:.9g}")
         self._show_deviation()

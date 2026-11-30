@@ -88,8 +88,9 @@ The TCP point is relative to its body. Use a `targets` array of those objects fo
 Saved equation-based spatial tasks require a preview with sampled positions.
 
 The viewport draws saved targets in dashed orange and live Chrono traces in cyan. Select a body
-and enter local XYZ coordinates in metres to add a trace. Select a trajectory to show, hide, or
-clear it individually. Clearing a trace discards its history and later motion keeps recording.
+under **Track body** to highlight its visible silhouette. Choose **No body** to clear the highlight and
+keep existing traces. Enter local XYZ coordinates in metres to add a trace. Select a trajectory to
+show, hide, or clear it individually. Clearing a trace discards its history and later motion keeps recording.
 Clearing a target removes its curve from the current session. The deviation display reports the
 current and peak distance to the nearest point on the target polyline. Planar targets use the
 target plane, while spatial targets use all three coordinates. `--show-paths` separately draws
