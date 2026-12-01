@@ -361,6 +361,7 @@ class Agent:
         workspace_is_compiled = _latest_workspace_is_compiled(context)
         record = Record.load(record_path)
         record.duration = round(time.perf_counter() - started, 3)
+        record.model = str(model_name or "")
         record.repair_rounds = self._repair_rounds
         record.needs_review = False
         record.review_reasons = []

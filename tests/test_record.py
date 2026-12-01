@@ -26,6 +26,7 @@ def test_record_saves_slim_run_summary(tmp_path) -> None:
         "repair_rounds",
         "needs_review",
         "review_reasons",
+        "model",
     }
 
 

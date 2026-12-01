@@ -20,6 +20,7 @@ class Record:
     repair_rounds: int = 0
     needs_review: bool = False
     review_reasons: list[str] = field(default_factory=list)
+    model: str = ""
     source_run_id: str = ""
 
     @property
