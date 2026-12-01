@@ -183,6 +183,7 @@ def check_all(tasks: dict[str, Any]) -> int:
     results = _load_results()
     for entry in results:
         entry.update(_final_check(entry, by_id[entry["task"]]))
+        _record_final_check(entry)
         entry["trace"] = _copy_trace(entry)
         _save_results(results)
         print(f"{entry['task']:<20} {entry['config']:<9} -> {entry['final_verdict']}")
@@ -232,6 +233,23 @@ def _final_check(entry: dict[str, Any], task: dict[str, Any]) -> dict[str, Any]:
         "final_reasons": reasons,
         "measured": measured,
     }
+
+
+def _record_final_check(entry: dict[str, Any]) -> None:
+    """Save the FULL verdict in the re-check run, so the GUI and viewer can show it."""
+    run_dir = RUNS / "check" / f"{entry['task']}-{entry['config']}"
+    if not (run_dir / "record.json").is_file():
+        return
+    record = Record.load(run_dir / "record.json")
+    reasons = list(entry.get("final_reasons") or [])
+    passed = str(entry.get("final_verdict", "")).startswith("PASS")
+    record.status = "success" if passed else "error"
+    record.needs_review = passed and bool(reasons)
+    record.review_reasons = reasons if passed else []
+    record.error = "" if passed else "; ".join(reasons)
+    usdz = sorted((run_dir / "result" / "usdz").glob("*.usdz"))
+    record.result = usdz[-1].relative_to(run_dir).as_posix() if passed and usdz else ""
+    record.save(run_dir / "record.json")
 
 
 def _measure(run_dir: Path, cond: dict[str, Any]) -> dict[str, Any] | None:
