@@ -1,0 +1,19 @@
+{
+  "run_id": "20261201-185601-a-rotating-disc-cam-with-a-translating-roller-fo",
+  "status": "success",
+  "attempts": 4,
+  "error": "",
+  "result": "result/usdz/0003.usdz",
+  "cost": 0.2464677,
+  "token_usage": {
+    "cached_input_tokens": 2427598,
+    "total_tokens": 4088198,
+    "input_tokens": 4049212,
+    "output_tokens": 38986,
+    "cache_write_tokens": 1621494
+  },
+  "duration": 722.062,
+  "repair_rounds": 1,
+  "needs_review": false,
+  "review_reasons": []
+}

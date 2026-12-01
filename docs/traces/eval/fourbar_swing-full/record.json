@@ -1,0 +1,19 @@
+{
+  "run_id": "20261201-183339-a-planar-four-bar-crank-rocker-linkage-ground-li",
+  "status": "success",
+  "attempts": 4,
+  "error": "",
+  "result": "result/usdz/0002.usdz",
+  "cost": 0.04393608,
+  "token_usage": {
+    "input_tokens": 1865854,
+    "cache_write_tokens": 98022,
+    "total_tokens": 1893850,
+    "cached_input_tokens": 1767754,
+    "output_tokens": 27996
+  },
+  "duration": 454.945,
+  "repair_rounds": 3,
+  "needs_review": false,
+  "review_reasons": []
+}
