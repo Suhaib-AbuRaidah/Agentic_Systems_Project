@@ -23,7 +23,9 @@ EXTRA_TOOLS = Path(__file__).resolve().parents[1] / "Project_extra_tools" / "fre
 def test_body_highlight_is_optional_and_keeps_existing_traces(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip("PySide6")
+    pytest.importorskip(
+        "PySide6.QtWidgets", reason="Qt needs system graphics libraries (on Linux: libegl1)"
+    )
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.syspath_prepend(str(EXTRA_TOOLS))
     from PySide6.QtWidgets import QApplication

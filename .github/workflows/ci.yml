@@ -39,6 +39,13 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra gui --group dev --group sim --frozen
 
+      # Qt (PySide6) loads these even with QT_QPA_PLATFORM=offscreen; the GUI tests need them.
+      - name: Install Qt system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libopengl0 libxkbcommon0 libfontconfig1 libdbus-1-3
+
       - name: Check repository hygiene
         run: uv run --frozen python scripts/check_repo_hygiene.py
 
