@@ -333,3 +333,34 @@ def test_verdict_panel_shows_the_selected_runs_verdict(window: MainWindow, tmp_p
     assert shown["20261201-100200-fail"][1:] == ("FAIL", "fail")
     window.show_current()
     assert not window.verdict_panel.isVisibleTo(window)
+
+
+def test_history_groups_runs_in_subfolders(window: MainWindow, tmp_path: Path) -> None:
+    from articraft.gui_runtime import run_history
+
+    Record(status="success", needs_review=False).save(tmp_path / "top-run" / "record.json")
+    Record(status="error", error="x").save(tmp_path / "eval" / "full" / "a-run" / "record.json")
+    original = tmp_path / "eval" / "check" / "b-run" / "original" / "record.json"
+    Record(status="success", needs_review=False, cost=0.043, duration=329.0).save(original)
+    Record(status="success", needs_review=True, recheck_of="original").save(
+        tmp_path / "eval" / "check" / "b-run" / "record.json"
+    )
+
+    # A run's own subfolders (workspace, a re-check's original) are never listed.
+    assert [(group, path.name) for group, path, _ in run_history(tmp_path)] == [
+        ("", "top-run"),
+        ("eval/check", "b-run"),
+        ("eval/full", "a-run"),
+    ]
+    window.refresh_history()
+    labels = [window.history.item(row).text() for row in range(window.history.count())]
+    assert "eval / check" in labels and "eval / full" in labels
+
+    # Selecting the re-check copy shows the original run's cost and time.
+    for row in range(window.history.count()):
+        if window.history.item(row).toolTip() == "b-run":
+            window.history.setCurrentRow(row)
+    assert window.cost.text() == "$0.043"
+    assert window.elapsed.text() == "329.0s"
+    assert window.verdict_panel.note.isVisibleTo(window)
+    assert "Re-checked offline by the full verifier" in window.verdict_panel.note.text()

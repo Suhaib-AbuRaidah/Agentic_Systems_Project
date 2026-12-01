@@ -61,6 +61,7 @@
     .badge.pass { background:#2f8a55; } .badge.review { background:#e0a526; color:#241904; } .badge.fail { background:#c8443a; } .badge.unknown { background:#6b7684; }
     .reasons { margin:9px 0 0; padding-left:17px; font-size:11.5px; line-height:1.5; }
     .facts { margin-top:8px; color:var(--muted); font-size:10px; line-height:1.5; }
+    .note { margin-top:4px; color:var(--muted); font-size:10px; font-style:italic; }
     @media(max-width:800px) { .versions,.view-options{width:140px}.parts{right:262px;width:130px}.joints{width:250px} }
     @media(prefers-reduced-motion:reduce) { * { transition:none!important; } }
   </style>
@@ -106,7 +107,7 @@
     new ResizeObserver(()=>{const el=renderer.domElement.parentElement;renderer.setSize(el.clientWidth,el.clientHeight,false);camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();}).observe(document.querySelector("#scene"));
     renderer.setAnimationLoop(time=>{if(state.playingTrajectory)animateTrajectory((time-state.trajectoryStartedAt)/1000);else if(state.previewMotion)animateMotion((time-state.previewStartedAt)/1000);else if(state.playingSimulation)animateSimulation((time-state.simulationStartedAt)/1000);controls.update();renderer.render(scene,camera);});
     const esc=value=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
-    function renderVerdict(){const verdict=state.data.verdict,panel=document.querySelector("#verdict");if(!verdict)return;const reasons=(verdict.reasons??[]).map(reason=>`<li>${esc(reason)}</li>`).join("");panel.innerHTML=`<span class="badge ${esc(verdict.level)}">${esc(verdict.label)}</span>${reasons?`<ul class="reasons">${reasons}</ul>`:""}<div class="facts">Cost ${esc(verdict.cost)} · Duration ${esc(verdict.duration)} · Compile rounds ${esc(verdict.compiles)} · Repair rounds ${esc(verdict.repair_rounds)} · Model ${esc(verdict.model)}</div>`;panel.hidden=false;}
+    function renderVerdict(){const verdict=state.data.verdict,panel=document.querySelector("#verdict");if(!verdict)return;const reasons=(verdict.reasons??[]).map(reason=>`<li>${esc(reason)}</li>`).join("");panel.innerHTML=`<span class="badge ${esc(verdict.level)}">${esc(verdict.label)}</span>${reasons?`<ul class="reasons">${reasons}</ul>`:""}<div class="facts">${esc(verdict.facts)}</div>${verdict.note?`<div class="note">${esc(verdict.note)} · original run: ${esc(verdict.original_run)}</div>`:""}`;panel.hidden=false;}
     const materials=mesh=>Array.isArray(mesh.material)?mesh.material:[mesh.material];
     const format=(joint,value)=>joint.type==="prismatic"?`${value.toFixed(3)}m`:`${THREE.MathUtils.radToDeg(value).toFixed(1)}°`;
 

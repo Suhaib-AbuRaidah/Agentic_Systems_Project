@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import html
 import json
 from collections.abc import Mapping
 from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QIcon, QPainter, QPaintEvent, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -102,6 +104,7 @@ QLabel#verdictBadge[level="review"] { background: #e0a526; color: #241904; }
 QLabel#verdictBadge[level="fail"] { background: #c8443a; color: #ffffff; }
 QLabel#verdictBadge[level="unknown"] { background: #5b6878; color: #ffffff; }
 QLabel[role="reason"] { color: #f5f8fc; font-size: 14px; }
+QLabel[role="note"] { color: #9fb2c9; font-size: 12px; font-style: italic; }
 """
 
 _ICONS = {
@@ -293,9 +296,16 @@ class VerdictPanel(QWidget):
         self.facts = label("", "caption", wrap=True)
         self.facts.setAccessibleName("Run facts")
         layout.addWidget(self.facts)
+        # Grey note for a re-check copy, with a link to the original run's folder.
+        self.note = QLabel()
+        self.note.setProperty("role", "note")
+        self.note.setTextFormat(Qt.TextFormat.RichText)
+        self.note.setOpenExternalLinks(True)
+        self.note.setAccessibleName("Re-check note")
+        layout.addWidget(self.note)
         self.hide()
 
-    def show_verdict(self, verdict: RunVerdict | None) -> None:
+    def show_verdict(self, verdict: RunVerdict | None, original: Path | None = None) -> None:
         if verdict is None:
             self.hide()
             return
@@ -305,11 +315,17 @@ class VerdictPanel(QWidget):
         self.badge.style().polish(self.badge)
         self.reasons.setText("\n".join(f"• {reason}" for reason in verdict.reasons))
         self.reasons.setVisible(bool(verdict.reasons))
-        self.facts.setText(
-            f"Cost {verdict.cost}   ·   Duration {verdict.duration}   ·   "
-            f"Compile rounds {verdict.compiles}   ·   Repair rounds {verdict.repair_rounds}   ·   "
-            f"Model {verdict.model}"
-        )
+        self.facts.setText(verdict.facts.replace(" · ", "   ·   "))
+        if verdict.note:
+            name = html.escape(verdict.original_run)
+            link = (
+                f'<a style="color:#9fb2c9" href="{QUrl.fromLocalFile(str(original)).toString()}">'
+                f"{name}</a>"
+                if original is not None
+                else name
+            )
+            self.note.setText(f"{html.escape(verdict.note)} · original run: {link}")
+        self.note.setVisible(bool(verdict.note))
         self.show()
 
 
