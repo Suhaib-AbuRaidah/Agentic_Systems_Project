@@ -116,15 +116,18 @@ from collections import deque
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from scipy.optimize import least_squares
 
-try:
+if TYPE_CHECKING:
     import casadi as ca
-except ImportError:
-    ca = None
+else:
+    try:
+        import casadi as ca
+    except ImportError:
+        ca = None
 
 AXES = {"x": 0, "y": 1, "theta": 2}
 
@@ -577,7 +580,7 @@ class PlanarModel:
                     frac = step / steps
                     vals = [a + (b - a) * frac for a, b in zip(last_dr, next_dr, strict=False)]
 
-                    def f(q, vals=vals, q0=q0):
+                    def step_residual(q, vals=vals, q0=q0):
                         r = self.numeric_constraints(q, design, drivers_values=vals)
                         return np.r_[
                             r,
@@ -589,7 +592,7 @@ class PlanarModel:
                         ]
 
                     result = least_squares(
-                        f, current, max_nfev=100, ftol=1e-9, xtol=1e-9, gtol=1e-9
+                        step_residual, current, max_nfev=100, ftol=1e-9, xtol=1e-9, gtol=1e-9
                     )
                     current = result.x
 
@@ -654,12 +657,11 @@ class PlanarModel:
 
             def geom_xy(ref, feature, bid=bid):
                 key = "pose" if ref[0] == "frame" else "xy"
-                return ca.vertcat(
-                    *[
-                        design.get((ref[0], bid, ref[1], axis), feature[key][i])
-                        for i, axis in enumerate(("x", "y"))
-                    ]
-                )
+                parts: list[Any] = [
+                    design.get((ref[0], bid, ref[1], axis), feature[key][i])
+                    for i, axis in enumerate(("x", "y"))
+                ]
+                return ca.vertcat(*parts)
 
             delta = (geom_xy(a, va) - geom_xy(b, vb)) / L
             dist2 = ca.DM(0) if tuple(a) == tuple(b) else ca.dot(delta, delta)
@@ -1077,7 +1079,10 @@ class PlanarModel:
         }
 
     def body_poses(self, configuration: np.ndarray) -> dict[str, list[float]]:
-        return {body: self.q_for([configuration], 0, body).tolist() for body in self.bodies}
+        return {
+            body: np.asarray(self.q_for([configuration], 0, body), dtype=float).tolist()
+            for body in self.bodies
+        }
 
     def solve(self, options_override=None):
         if ca is None:

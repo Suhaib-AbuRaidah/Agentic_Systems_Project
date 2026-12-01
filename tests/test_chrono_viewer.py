@@ -27,8 +27,8 @@ def test_body_highlight_is_optional_and_keeps_existing_traces(
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.syspath_prepend(str(EXTRA_TOOLS))
     from PySide6.QtWidgets import QApplication
-    from view_panel import ControlPanel
-    from view_session import Trace
+    from view_panel import ControlPanel  # pyright: ignore[reportMissingImports]
+    from view_session import Trace  # pyright: ignore[reportMissingImports]
 
     app = QApplication.instance() or QApplication([])
     trace = Trace("tip", "wheel", (0.0, 0.0, 0.0), None)
@@ -267,7 +267,7 @@ def test_viewer_uses_saved_planar_and_spatial_targets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.syspath_prepend(str(EXTRA_TOOLS))
-    from view_targets import load_targets
+    from view_targets import load_targets  # pyright: ignore[reportMissingImports]
 
     source = tmp_path / "sample.FCStd"
     model = {

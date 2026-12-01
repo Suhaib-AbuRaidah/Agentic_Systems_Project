@@ -808,7 +808,9 @@ class TestContext:
             surface,
             np.ascontiguousarray(combined.faces, dtype=np.int64),
         )
-        deviation = float(math.sqrt(max(float(np.max(squared, initial=0.0)), 0.0)))
+        deviation = float(
+            math.sqrt(max(float(np.max(np.asarray(squared, dtype=float), initial=0.0)), 0.0))
+        )
         selector = _geometry_selector(part, shape)
         return self.expect_metric(
             name or f"symmetry_deviation({selector})",
