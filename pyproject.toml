@@ -129,6 +129,8 @@ markers = [
 line-length = 100
 target-version = "py311"
 extend-exclude = [
+    # Verbatim agent output kept as a trace; it is evidence, not package code.
+    "docs/traces",
     "src/articraft/sdk/docs/build123d/assets",
     "src/articraft/sdk/docs/build123d/examples",
     "src/articraft/sdk/docs/build123d/snippets",

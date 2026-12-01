@@ -25,4 +25,4 @@ Command: `uv run pytest -q -m "not live and not volume"`.
 
 | 13 | The provider drops the connection or returns a transient error | Retry on a new socket up to `ARTICRAFT_*_MAX_ATTEMPTS` (default 4); client errors are not retried; a final failure ends the run | Passed (OpenAI adapter, mocked socket) | Automatic retries | **FAIL**, "model query failed: …" | `tests/test_openai_model.py::test_openai_model_retries_transient_errors_on_a_new_socket`, `::test_openai_model_does_not_retry_client_errors`, `tests/test_agent_harness.py::test_agent_records_model_query_failure` |
 
-Not tested against a real outage: rows 1–13 use scripted models or mocks. The single live run is described in `docs/traces/SMOKE_RUN.md`.
+Not tested against a real outage: rows 1–13 use scripted models or mocks. The single live run is in [traces/SMOKE_RUN.md](traces/SMOKE_RUN.md): its first compile failed on a runtime error and a later one on a real overlap. Each was repaired within the cap (2 repair rounds).
