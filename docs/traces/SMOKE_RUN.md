@@ -14,6 +14,24 @@
 4. **Final result:** **PASS** (`needs_review=false`, `review_reasons=[]`). 5 compiles, 2 repair rounds, 822 s. Artifact `result/usdz/0003.usdz`.
 5. **Cost:** $0.128 on `gpt-6-luna`, medium effort, with a $1.50 cap. 4.73 M tokens: 4.15 M cached input, 0.55 M cache writes, 35 k output.
 
+## Compile by compile (the difficult case with recovery)
+
+Before the first compile, the agent read the planar synthesis docs and wrote `planar_task.json`. It ran `synthesize_planar_mechanism` (success in 8.7 s), built `main.py` from the solved result, and rendered and viewed preview images. In `run_tests()` it wrote its own per-pose check: `expect_no_collision` between parts at every state from `planar_motion_states(...)`.
+
+| # | Result | What failed | Feedback the verifier sent | What the agent changed |
+|---|---|---|---|---|
+| 1 | **FAIL** | A runtime error in the agent's own test code: `AttributeError: 'ResolvedJoint' object has no attribute 'name'` at `main.py:131` | `[compile_runtime]` with the file and line, and "Fix the compile or runtime error first. Geometry checks are blocked until the script runs." | One-line fix: `joint.name` → `joint.joint.name` |
+| 2 | PASS (warning) | Nothing blocking. Warning: links "physically disconnected from the root", because each pin had 1.4 mm clearance in its hole (`PIN_RADIUS = 0.0031`, `HOLE_RADIUS = 0.0045`) | `[isolated_part]` warning naming each floating link and its gap | Tried to remove the warning by making the pins fill the holes exactly: `PIN_RADIUS = HOLE_RADIUS` |
+| 3 | **FAIL** | Zero clearance made the pin and the rocker plate intersect at every sampled pose: **1443** blocking overlaps (the agent's per-pose checks), pair `coupler_rocker_pin` / `rocker_arm` | `[real_overlap]` per failure, with the part pair, shape names, overlap depth and volume, and the contact position | Added running clearance with a comment explaining it: `PIN_RADIUS = HOLE_RADIUS - 0.0005` (0.5 mm) |
+| 4 | PASS (warning) | Nothing blocking; the isolated-part warning is back, with smaller gaps | Same warning | Reduced the clearance to 0.1 mm: `PIN_RADIUS = HOLE_RADIUS - 0.0001` |
+| 5 | **PASS** (warning) | Nothing blocking. Planar re-check over 361 states, error 2.8e-17 m. The verifier's own 23-state cycle check found no overlap. Warning: links clear their pins by 0.1 mm | Same warning | None. Final message, run ends as PASS |
+
+**What this shows:**
+- **Compile 1:** feedback naming the file and line got a one-edit fix.
+- **Compile 3:** the agent "fixed" a warning in a way that broke the mechanism. The collision checks along the motion caught it at once, and the overlap details (pair, shapes, depth) led straight to the right fix: running clearance.
+- **Repair rounds:** the run used 2 (compiles 2 and 4 each came right after a failure), under the cap of 3.
+- **Kept version:** had the failures continued to four in a row, the run would have stopped with "Kept the last passing version" pointing at compile 2's file.
+
 ## Details
 
 | Field | Value |
