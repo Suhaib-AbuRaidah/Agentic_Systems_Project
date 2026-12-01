@@ -249,6 +249,10 @@ def _record_final_check(entry: dict[str, Any]) -> None:
     record.error = "" if passed else "; ".join(reasons)
     usdz = sorted((run_dir / "result" / "usdz").glob("*.usdz"))
     record.result = usdz[-1].relative_to(run_dir).as_posix() if passed and usdz else ""
+    # Point back at the agent run, so cost, time and the conversation come from it.
+    if entry.get("run_dir"):
+        original = ROOT / entry["run_dir"]
+        record.recheck_of = Path(os.path.relpath(original, run_dir)).as_posix()
     record.save(run_dir / "record.json")
 
 
