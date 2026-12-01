@@ -2,12 +2,13 @@
 
 ## Project purpose
 
-articraft is a small reference version of
-[articraft](https://github.com/mattzh72/articraft).
+This repo is the AUB EECE 503P mechanism agent, built on
+[Articraft](https://github.com/mattzh72/articraft). An LLM writes CAD and joints;
+an independent verifier drives the motion and sends structured feedback for a
+capped number of repair rounds. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Keep this repo simple. The goal is to preserve the useful core idea from
-articraft while leaving behind the larger repo's messy code, broad feature set,
-viewer, data library, provenance system, and heavy storage flows.
+Keep this repo simple. Preserve the core loop and the verifier, and leave behind
+broad feature sets, data libraries, provenance systems, and heavy storage flows.
 
 The core loop is:
 
@@ -26,18 +27,25 @@ The Python package lives in `src/articraft/`.
 Use these areas as the main boundaries:
 
 - `api.py` owns the public sync/async generation functions and shared provider routing.
-- `agent/` owns the generate and compile loop.
-- `models/` owns model adapters.
+- `app.py` and `tui.py` own the CLI; `gui.py`, `gui_components.py` and
+  `gui_runtime.py` own the desktop app (optional `gui` extra); `viewer.py` and
+  `viewer.html` own the browser viewer.
+- `agent/` owns the generate and compile loop, including the repair and cost caps.
+- `agent/provider/` owns model adapters.
 - `agent/workspace/` owns run creation and compile execution: where the agent works.
-- `compiler/` owns the compile itself, plus its result and the signals the agent reads.
-- `sdk/` owns the small build123d object API, joints, and export helpers.
+- `agent/_child_process.py` owns credential scrubbing and cross-platform process stopping.
+- `compiler/` owns the compile and verifier, its result (including `review_reasons`),
+  and the signals the agent reads.
+- `sdk/` owns the build123d object API, joints, solvers, and export helpers.
 - `prompts/` owns the agent prompts.
-- `settings.py` owns default runtime settings.
-- `record.py` owns the small JSON record and conversation helpers.
+- `settings.py` owns default runtime settings; `.env.example` lists every variable.
+- `agent/record.py` owns the JSON run record, the verdict, and conversation helpers.
 - `tests/` owns pytest coverage for the package.
+- `examples/solvers/` holds standalone solver CLIs and their sample input/output.
 
-Do not add a viewer, full local library, category system, record manifest,
-paper tooling, or broad provider matrix unless the user asks for it directly.
+The GUI and viewer exist and are maintained; keep them thin layers over `api.py`
+and the run record. Do not add a full local library, category system, record
+manifest, paper tooling, or a broad provider matrix unless the user asks for it.
 
 ## Development commands
 
@@ -45,12 +53,14 @@ Use `uv` for local work.
 
 ```bash
 uv sync --group dev
-uv run pytest -q
+uv run pytest -q -m "not live and not volume"   # offline; no API calls
 uv run ruff check .
 uv run ruff format .
 ```
 
-Use `OPENAI_API_KEY` in `.env` when testing the OpenAI model adapter.
+The live lane (`-m live`) makes paid calls with `OPENAI_API_KEY` from `.env`; it
+skips when no key is set. The code must work on Linux, macOS, and Windows: use
+`pathlib`, and stop child processes with the helpers in `agent/_child_process.py`.
 
 The CLI entry point is:
 
@@ -122,6 +132,6 @@ are known to flake on macOS; do not weaken them locally.
 Run this before handing off a code change:
 
 ```bash
-uv run pytest -q
+uv run pytest -q -m "not live and not volume"
 uv run ruff check .
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the cam solver with `uv run python cam_mechanism_synth.py`."""
+"""Run the cam solver: `uv run python examples/solvers/cam_mechanism_synth.py`."""
 
 from __future__ import annotations
 

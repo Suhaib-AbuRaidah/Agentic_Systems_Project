@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the planar linkage solver with `uv run python planar_linkage_synth.py`."""
+"""Run the planar linkage solver: `uv run python examples/solvers/planar_linkage_synth.py`."""
 
 from __future__ import annotations
 

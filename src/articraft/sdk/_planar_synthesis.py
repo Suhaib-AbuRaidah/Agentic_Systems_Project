@@ -26,13 +26,13 @@ Scope / non-goals:
 
 Install: pip install numpy scipy casadi
 Usage:
-  python planar_linkage_synth.py --schema
-  python planar_linkage_synth.py --example fourbar > mechanism.json
-  python planar_linkage_synth.py --input mechanism.json --output result.json
-  python planar_linkage_synth.py --demo fourbar --output result.json
-  python planar_linkage_synth.py --demo slidercrank --output result.json
-  python planar_linkage_synth.py --demo fivebar --output result.json
-  python planar_linkage_synth.py --self-test
+  python examples/solvers/planar_linkage_synth.py --schema
+  python examples/solvers/planar_linkage_synth.py --example fourbar > mechanism.json
+  python examples/solvers/planar_linkage_synth.py --input mechanism.json --output result.json
+  python examples/solvers/planar_linkage_synth.py --demo fourbar --output result.json
+  python examples/solvers/planar_linkage_synth.py --demo slidercrank --output result.json
+  python examples/solvers/planar_linkage_synth.py --demo fivebar --output result.json
+  python examples/solvers/planar_linkage_synth.py --self-test
 
 Input JSON outline:
   {
