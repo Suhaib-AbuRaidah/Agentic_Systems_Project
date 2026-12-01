@@ -35,6 +35,8 @@ class AgentConfig(BaseModel):
     max_repair_rounds: int = DEFAULT_MAX_REPAIR_ROUNDS
     # Stop once the run has spent more than this many USD; None means no limit.
     max_cost_usd: float | None = None
+    # Baseline mode (evaluation): no synthesis tools, no repair cap, no review flag.
+    baseline: bool = False
     output_path: Path | None = None
 
 
@@ -97,6 +99,8 @@ class Agent:
             raise ValueError("The selected model does not support reference images.")
         image = prepare_image(image_path) if image_path is not None else None
         tool_schemas = tools.schemas(include_images=supports_images)
+        if self.config.baseline:
+            tool_schemas = [s for s in tool_schemas if s["name"] not in tools.SYNTHESIS_TOOLS]
         self._enabled_tool_names = {str(schema["name"]) for schema in tool_schemas}
         run_id, run_dir = _create_run(self.workspace, prompt, run_id)
         context = ToolContext(self.workspace, run_dir, run_dir / "workspace")
@@ -183,7 +187,11 @@ class Agent:
         self.messages = [
             {
                 "role": "system",
-                "content": _read_prompt("system.md", include_images=supports_images),
+                "content": _read_prompt(
+                    "system.md",
+                    include_images=supports_images,
+                    include_synthesis=not self.config.baseline,
+                ),
             },
             {
                 "role": "user",
@@ -340,7 +348,7 @@ class Agent:
             consecutive_empty_responses = 0
             await self._run_tool_calls(context, tool_calls, conversation_path)
             failures = context.consecutive_compile_failures
-            if failures > self.config.max_repair_rounds:
+            if not self.config.baseline and failures > self.config.max_repair_rounds:
                 termination_error = (
                     f"repair cap reached: {failures} compiles failed in a row; the limit is "
                     f"{self.config.max_repair_rounds} repair rounds (ARTICRAFT_MAX_REPAIR_ROUNDS)"
@@ -384,7 +392,11 @@ class Agent:
                     record.status = "success"
                     record.error = ""
                     record.result = result_path
-                    reasons = _review_reasons(context.successful_compile_result)
+                    reasons = (
+                        []
+                        if self.config.baseline
+                        else _review_reasons(context.successful_compile_result)
+                    )
                     record.needs_review = bool(reasons)
                     record.review_reasons = reasons
                 else:
@@ -795,11 +807,16 @@ def _add_token_usage(left: dict[str, int], right: dict[str, int]) -> dict[str, i
     return {key: left.get(key, 0) + right.get(key, 0) for key in keys}
 
 
-def _read_prompt(name: str, *, include_images: bool = True) -> str:
+def _read_prompt(name: str, *, include_images: bool = True, include_synthesis: bool = True) -> str:
     prompt = (package_dir / "prompts" / name).read_text(encoding="utf-8")
-    if include_images:
-        return prompt.replace("<image_prompt>\n", "").replace("</image_prompt>\n", "")
-    return re.sub(r"<image_prompt>\n.*?</image_prompt>\n?", "", prompt, flags=re.DOTALL)
+    prompt = _optional_section(prompt, "synthesis_prompt", include_synthesis)
+    return _optional_section(prompt, "image_prompt", include_images)
+
+
+def _optional_section(prompt: str, tag: str, include: bool) -> str:
+    if include:
+        return prompt.replace(f"<{tag}>\n", "").replace(f"</{tag}>\n", "")
+    return re.sub(rf"<{tag}>\n.*?</{tag}>\n?", "", prompt, flags=re.DOTALL)
 
 
 def _save_input_image(run_dir: Path, image: PreparedImage) -> str:

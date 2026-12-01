@@ -107,6 +107,7 @@ def compile_run(
     include_report: bool = True,
     physics_enabled: bool = False,
     artifact_format: ArtifactFormat = "auto",
+    baseline: bool = False,
 ) -> CompilePayload:
     run_dir = run_dir.resolve()
     workspace = run_dir / "workspace"
@@ -118,6 +119,7 @@ def compile_run(
         tracker=tracker,
         physics_enabled=physics_enabled,
         artifact_format=artifact_format,
+        baseline=baseline,
     )
     result.compile_stats = tracker.finish()
     tracker.remove()
@@ -209,6 +211,7 @@ def _compile_workspace(
     tracker: _CompileTracker,
     physics_enabled: bool = False,
     artifact_format: ArtifactFormat = "auto",
+    baseline: bool = False,
 ) -> CompileResult:
     export_dir.mkdir(parents=True, exist_ok=True)
 
@@ -307,7 +310,7 @@ def _compile_workspace(
             # check the solver's coupled cycle for collisions instead.
             cycle_states = (
                 _synthesis_cycle_states(object_model, workspace, request)
-                if request is not None and is_planar and motion is None
+                if request is not None and is_planar and motion is None and not baseline
                 else ()
             )
             baseline_report = _run_baseline_tests(
@@ -364,12 +367,16 @@ def _compile_workspace(
                         )
                     baseline_report = _merge_test_reports(baseline_report, trajectory_ctx.report())
             test_report = _merge_test_reports(authored_report, baseline_report)
-            result.review_reasons = review_reasons(
-                authored_report,
-                baseline_report,
-                swept=not is_planar,
-                cycle_checked=motion is not None or bool(cycle_states),
-                motion_verified=use_freecad or request is not None,
+            result.review_reasons = (
+                None
+                if baseline
+                else review_reasons(
+                    authored_report,
+                    baseline_report,
+                    swept=not is_planar,
+                    cycle_checked=motion is not None or bool(cycle_states),
+                    motion_verified=use_freecad or request is not None,
+                )
             )
             result.test_report = _serialize_test_report(
                 test_report,
@@ -734,6 +741,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_dir", nargs="?")
     parser.add_argument("--raw", action="store_true")
     parser.add_argument("--physics", action="store_true")
+    parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--artifact-format", choices=("auto", "usdz", "fcstd"), default="auto")
     try:
         options, remaining = parser.parse_known_args(args)
@@ -753,6 +761,7 @@ def main(argv: list[str] | None = None) -> int:
         include_report=not options.raw,
         physics_enabled=options.physics,
         artifact_format=options.artifact_format,
+        baseline=options.baseline,
     )
     print(json.dumps(payload))
     return 0 if payload["status"] == "success" else 1

@@ -117,11 +117,13 @@ def test_cli_runs_agent_with_only_core_overrides(
         "timeout_seconds": 45,
         "physics_enabled": False,
         "artifact_format": artifact_format or "auto",
+        "baseline": False,
     }
     assert FakeAgent.instances[0].kwargs == {
         "max_turns": 123,
         "max_repair_rounds": 3,
         "max_cost_usd": None,
+        "baseline": False,
     }
     assert FakeAgent.instances[0].prompt == "make a hinge"
     assert FakeAgent.instances[0].image_path is None
@@ -163,6 +165,7 @@ def test_cli_applies_textures_only_after_generation(monkeypatch) -> None:
         "max_turns": 100,
         "max_repair_rounds": 3,
         "max_cost_usd": None,
+        "baseline": False,
     }
     assert FakeAgent.instances[0].prompt == "make a steel ball"
     assert applied == [FakeAgent.result]

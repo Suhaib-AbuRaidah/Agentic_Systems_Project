@@ -1,0 +1,176 @@
+[
+  {
+    "task": "fourbar_swing",
+    "config": "full",
+    "run_dir": "runs/eval/full/20261201-183339-a-planar-four-bar-crank-rocker-linkage-ground-li",
+    "exit_code": 0,
+    "stopped": "",
+    "run_status": "success",
+    "run_claimed": "PASS",
+    "run_error": "",
+    "attempts": 4,
+    "repair_rounds": 3,
+    "duration": 454.945,
+    "cost": 0.04393608,
+    "token_usage": {
+      "input_tokens": 1865854,
+      "cache_write_tokens": 98022,
+      "total_tokens": 1893850,
+      "cached_input_tokens": 1767754,
+      "output_tokens": 27996
+    },
+    "final_verdict": "PASS",
+    "final_reasons": [],
+    "measured": {
+      "ok": true,
+      "value": 51.7648458451391,
+      "coverage_deg": 375.00000000000006,
+      "detail": "measured range of the oscillating ground-pivot revolute joint = 51.76 deg on joint 'rocker_ground'; driver 'ground_crank' covers 375.0 deg (target 51.8 \u00b1 2.0 deg)"
+    },
+    "trace": "docs/traces/eval/fourbar_swing-full"
+  },
+  {
+    "task": "fourbar_swing",
+    "config": "baseline",
+    "run_dir": "runs/eval/baseline/20261201-183339-a-planar-four-bar-crank-rocker-linkage-ground-li",
+    "exit_code": 0,
+    "stopped": "",
+    "run_status": "success",
+    "run_claimed": "PASS",
+    "run_error": "",
+    "attempts": 3,
+    "repair_rounds": 1,
+    "duration": 328.658,
+    "cost": 0.04301039,
+    "token_usage": {
+      "cache_write_tokens": 82692,
+      "cached_input_tokens": 2182572,
+      "output_tokens": 21676,
+      "input_tokens": 2265366,
+      "total_tokens": 2287042
+    },
+    "final_verdict": "PASS \u2013 needs review: generated code allowed an isolated part: crank; generated code allowed an isolated part: coupler; generated code allowed an isolated part: rocker; USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps; numeric condition not demonstrated: no solved motion to measure",
+    "final_reasons": [
+      "generated code allowed an isolated part: crank",
+      "generated code allowed an isolated part: coupler",
+      "generated code allowed an isolated part: rocker",
+      "USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps",
+      "numeric condition not demonstrated: no solved motion to measure"
+    ],
+    "measured": null,
+    "trace": "docs/traces/eval/fourbar_swing-baseline"
+  },
+  {
+    "task": "slidercrank_stroke",
+    "config": "full",
+    "run_dir": "runs/eval/full/20261201-184120-an-inline-slider-crank-mechanism-crank-25-mm-dri",
+    "exit_code": 1,
+    "stopped": "",
+    "run_status": "error",
+    "run_claimed": "FAIL",
+    "run_error": "repair cap reached: 4 compiles failed in a row; the limit is 3 repair rounds (ARTICRAFT_MAX_REPAIR_ROUNDS). No version passed the verifier.",
+    "attempts": 4,
+    "repair_rounds": 3,
+    "duration": 870.361,
+    "cost": 0.14397766,
+    "token_usage": {
+      "input_tokens": 6246631,
+      "cache_write_tokens": 492725,
+      "total_tokens": 6296301,
+      "output_tokens": 49670,
+      "cached_input_tokens": 5753762
+    },
+    "final_verdict": "FAIL",
+    "final_reasons": [
+      "TestReportError: SDK tests failed: - cycle_clear_ground_slider_000: pair=('ground','slider') shape_a='left_linear_guide_rail' shape_b='left_guide_hanger_front' collided=True contacts=16 max_depth=0.000578058 overlap_depth=(0.006,0.0004995,0.0015) overlap_volume=4.496e-09 normal=(0.0, 0.9555728057861"
+    ],
+    "measured": null,
+    "trace": "docs/traces/eval/slidercrank_stroke-full"
+  },
+  {
+    "task": "slidercrank_stroke",
+    "config": "baseline",
+    "run_dir": "runs/eval/baseline/20261201-184120-an-inline-slider-crank-mechanism-crank-25-mm-dri",
+    "exit_code": 0,
+    "stopped": "",
+    "run_status": "success",
+    "run_claimed": "PASS",
+    "run_error": "",
+    "attempts": 3,
+    "repair_rounds": 1,
+    "duration": 391.583,
+    "cost": 0.05308489,
+    "token_usage": {
+      "input_tokens": 2586621,
+      "output_tokens": 33961,
+      "cache_write_tokens": 88941,
+      "cached_input_tokens": 2497569,
+      "total_tokens": 2620582
+    },
+    "final_verdict": "PASS \u2013 needs review: USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps; numeric condition not demonstrated: no solved motion to measure",
+    "final_reasons": [
+      "USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps",
+      "numeric condition not demonstrated: no solved motion to measure"
+    ],
+    "measured": null,
+    "trace": "docs/traces/eval/slidercrank_stroke-baseline"
+  },
+  {
+    "task": "cam_lift",
+    "config": "full",
+    "run_dir": "runs/eval/full/20261201-185601-a-rotating-disc-cam-with-a-translating-roller-fo",
+    "exit_code": 0,
+    "stopped": "",
+    "run_status": "success",
+    "run_claimed": "PASS",
+    "run_error": "",
+    "attempts": 4,
+    "repair_rounds": 1,
+    "duration": 722.062,
+    "cost": 0.2464677,
+    "token_usage": {
+      "cached_input_tokens": 2427598,
+      "total_tokens": 4088198,
+      "input_tokens": 4049212,
+      "output_tokens": 38986,
+      "cache_write_tokens": 1621494
+    },
+    "final_verdict": "PASS",
+    "final_reasons": [],
+    "measured": {
+      "ok": true,
+      "value": 11.957478728877142,
+      "coverage_deg": 363.0,
+      "detail": "measured range of the follower's prismatic joint = 11.96 mm on joint 'follower_slide'; driver 'cam_shaft' covers 363.0 deg (target 12.0 \u00b1 0.5 mm)"
+    },
+    "trace": "docs/traces/eval/cam_lift-full"
+  },
+  {
+    "task": "cam_lift",
+    "config": "baseline",
+    "run_dir": "runs/eval/baseline/20261201-185601-a-rotating-disc-cam-with-a-translating-roller-fo",
+    "exit_code": 0,
+    "stopped": "",
+    "run_status": "success",
+    "run_claimed": "PASS",
+    "run_error": "",
+    "attempts": 7,
+    "repair_rounds": 3,
+    "duration": 537.451,
+    "cost": 0.06848495,
+    "token_usage": {
+      "output_tokens": 45619,
+      "total_tokens": 3357374,
+      "cached_input_tokens": 3202529,
+      "input_tokens": 3311755,
+      "cache_write_tokens": 109106
+    },
+    "final_verdict": "PASS \u2013 needs review: USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps; numeric condition not demonstrated: no solved motion to measure",
+    "final_reasons": [
+      "USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps",
+      "numeric condition not demonstrated: no solved motion to measure"
+    ],
+    "measured": null,
+    "trace": "docs/traces/eval/cam_lift-baseline"
+  }
+]

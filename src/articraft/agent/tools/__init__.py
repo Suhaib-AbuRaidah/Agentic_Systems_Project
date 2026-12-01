@@ -30,6 +30,10 @@ TOOLS: dict[str, Tool[Any]] = {
     )
 }
 
+SYNTHESIS_TOOLS = frozenset(
+    {"synthesize_trajectory", "synthesize_planar_mechanism", "synthesize_cam_mechanism"}
+)
+
 
 def schemas(*, include_images: bool = True) -> list[dict[str, Any]]:
     return [tool.schema for tool in TOOLS.values() if include_images or tool.name != "view_image"]
@@ -66,4 +70,4 @@ def get(name: str) -> Tool[Any]:
         raise ValueError(f"unknown tool: {name}") from exc
 
 
-__all__ = ["Tool", "ToolContext", "ToolResult", "get", "result_item", "schemas"]
+__all__ = ["SYNTHESIS_TOOLS", "Tool", "ToolContext", "ToolResult", "get", "result_item", "schemas"]

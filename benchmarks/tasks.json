@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "frozen_on": "2026-12-01",
+  "selection_rule": "One prompt per mechanism family the solvers cover (four-bar, slider-crank, disc cam), written and committed before any run; dimensions checked by hand to be feasible; none equal to the smoke run.",
+  "configs": {
+    "full": "ARTICRAFT_MODE=full: synthesis tools, cycle collision check, needs_review, repair cap (3)",
+    "baseline": "ARTICRAFT_MODE=baseline: same agent and model, no synthesis tools, no cycle collision check, no needs_review, no repair cap (upstream Articraft behaviour)"
+  },
+  "shared_settings": {
+    "provider": "openai",
+    "model": "gpt-6-luna",
+    "reasoning_effort": "medium",
+    "max_turns": 100,
+    "max_cost_usd_per_run": 1.5,
+    "batch_budget_usd": 5.0,
+    "time_limit_minutes_per_run": 30,
+    "runs_per_task_per_config": 1,
+    "retries": 0
+  },
+  "final_check_rule": "Every run's final workspace is recompiled offline with the FULL verifier. Verdict = the FULL verdict (PASS / PASS - needs review / FAIL). Then the numeric pass condition is measured from the run's solved motion (planar/cam result.json, which the FULL verifier has just re-checked against the rebuilt geometry). A measured value outside the tolerance turns the verdict into FAIL. If there is no solved motion to measure, the condition is 'not demonstrated' and a PASS becomes 'PASS - needs review'.",
+  "tasks": [
+    {
+      "id": "fourbar_swing",
+      "family": "four-bar",
+      "prompt": "A planar four-bar crank-rocker linkage: ground link 100 mm between the fixed pivots, crank 30 mm driven through a full 360 degree rotation, coupler 90 mm, rocker 70 mm. The rocker must swing back and forth through about 51.8 degrees per crank turn. Parts must not collide anywhere in the cycle.",
+      "requirement": "Crank turns a full revolution; the rocker oscillates; the rocker swing angle equals 51.8 degrees.",
+      "pass_condition": {
+        "driver_full_rotation_deg_min": 359.0,
+        "measure": "range of the oscillating ground-pivot revolute joint (the ground revolute joint that is not the driver)",
+        "target": 51.8,
+        "tolerance": 2.0,
+        "unit": "deg"
+      }
+    },
+    {
+      "id": "slidercrank_stroke",
+      "family": "slider-crank",
+      "prompt": "An inline slider-crank mechanism: crank 25 mm driven through a full 360 degree rotation, connecting rod 80 mm, and a slider on a straight guide whose line passes through the crank pivot. The slider stroke must be 50 mm. Parts must not collide anywhere in the cycle.",
+      "requirement": "Crank turns a full revolution; the slider stroke equals 50 mm.",
+      "pass_condition": {
+        "driver_full_rotation_deg_min": 359.0,
+        "measure": "range of the slider's prismatic joint",
+        "target": 50.0,
+        "tolerance": 1.0,
+        "unit": "mm"
+      }
+    },
+    {
+      "id": "cam_lift",
+      "family": "disc cam",
+      "prompt": "A rotating disc cam with a translating roller follower: base circle radius 30 mm, roller radius 6 mm, follower moving along a straight line through the cam axis. Over one full cam turn the follower rises 12 mm with a smooth motion from 0 to 150 degrees, dwells at full lift to 210 degrees, and returns smoothly to the start by 360 degrees. The roller must stay in contact with the cam and parts must not collide.",
+      "requirement": "Cam turns a full revolution; follower lift equals 12 mm; roller stays on the profile.",
+      "pass_condition": {
+        "driver_full_rotation_deg_min": 359.0,
+        "measure": "range of the follower's prismatic joint",
+        "target": 12.0,
+        "tolerance": 0.5,
+        "unit": "mm"
+      }
+    }
+  ]
+}

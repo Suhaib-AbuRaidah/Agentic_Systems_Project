@@ -33,6 +33,8 @@ class LocalWorkspaceConfig(BaseModel):
     physics_enabled: bool = False
     artifact_format: ArtifactFormat = "auto"
     source_run: Path | None = None
+    # Baseline mode: skip the cycle collision check and review reasons in the verifier.
+    baseline: bool = False
 
 
 DEFAULT_MAIN_PY = """from build123d import Box
@@ -117,6 +119,8 @@ class LocalWorkspace:
         ]
         if self.config.physics_enabled:
             args.append("--physics")
+        if self.config.baseline:
+            args.append("--baseline")
         if self.config.artifact_format != "auto":
             args.extend(("--artifact-format", self.config.artifact_format))
         completed = _run_isolated_process(

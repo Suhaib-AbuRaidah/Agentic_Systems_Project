@@ -74,8 +74,8 @@ This makes no API calls. The live test (`-m live`) is the only paid test, and it
 
 | Platform | Expected result |
 |---|---|
-| Windows 11 (our laptop) | 786 passed, 28 skipped |
-| Linux (CI job mirrored in WSL Ubuntu) | 789 passed, 25 skipped |
+| Windows 11 (our laptop) | 792 passed, 28 skipped |
+| Linux (CI job mirrored in WSL Ubuntu) | 795 passed, 25 skipped |
 
 The extra Windows skips are symlink tests that need Developer Mode, plus one Git Bash pid check. FreeCAD/Chrono tests skip on both without the native runtime.
 
@@ -103,7 +103,8 @@ The extra Windows skips are symlink tests that need Developer Mode, plus one Git
 - [Architecture](docs/ARCHITECTURE.md): the flow, who decides what, and the tool contracts
 - [Failure matrix](docs/FAILURE_MATRIX.md): realistic failures, expected vs actual, with test ids
 - [Threat model](docs/THREAT_MODEL.md): what is untrusted, what is protected, and residual risk
-- [Smoke run trace](docs/traces/SMOKE_RUN.md)
+- [Results: FULL vs BASELINE](docs/RESULTS.md): three frozen tasks, same model and budget, judged by the same verifier
+- [Smoke run trace](docs/traces/SMOKE_RUN.md): five compiles annotated, the difficult case with recovery
 - [Agent design](docs/agent.md), [SDK guide](docs/sdk.md), [Providers](docs/providers.md), [Simulation](docs/simulation.md), [Repository guide](AGENTS.md)
 
 ---

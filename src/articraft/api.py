@@ -264,6 +264,7 @@ async def _run_generation(
         timeout_seconds=settings.compile_timeout_seconds,
         physics_enabled=settings.physics_enabled,
         artifact_format=settings.artifact_format,
+        baseline=settings.mode == "baseline",
         **({"source_run": source_run} if source_run is not None else {}),
     )
     model_client = create_model(settings)
@@ -271,6 +272,7 @@ async def _run_generation(
         "max_turns": settings.max_turns,
         "max_repair_rounds": settings.max_repair_rounds,
         "max_cost_usd": settings.max_cost_usd,
+        "baseline": settings.mode == "baseline",
     }
     if on_event is not None:
         agent_kwargs["on_event"] = on_event
