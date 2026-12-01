@@ -24,6 +24,8 @@ You need Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 `.env` is git-ignored. Never commit it. `.env.example` lists every setting the app reads.
 
+**Windows note:** `libigl` publishes no Windows wheels, so the first `uv sync` compiles it. This needs the [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) ("Desktop development with C++") and takes about 10–25 minutes once; later syncs reuse the built wheel.
+
 ### 2. Offline demos (no API key, no cost)
 
 ```shell

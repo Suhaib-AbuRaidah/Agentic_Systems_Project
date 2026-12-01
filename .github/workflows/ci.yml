@@ -64,7 +64,9 @@ jobs:
   windows-tests:
     name: tests (windows)
     runs-on: windows-latest
-    timeout-minutes: 30
+    # libigl has no Windows wheel, so a cold uv cache compiles it (~26 min on the
+    # runner). setup-uv keeps source-built wheels in its cache, so later runs are fast.
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
