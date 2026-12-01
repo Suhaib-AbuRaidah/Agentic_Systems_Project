@@ -417,7 +417,16 @@ def _print_result(result: dict[str, object]) -> None:
 
 
 def main() -> None:
+    _tolerate_narrow_encodings()
     cli(args=_app_args(sys.argv[1:]), prog_name="articraft")
+
+
+def _tolerate_narrow_encodings() -> None:
+    """Replace characters a Windows code page cannot print instead of crashing."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(errors="replace")
 
 
 def _app_args(argv: list[str]) -> list[str]:
