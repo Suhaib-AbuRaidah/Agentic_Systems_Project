@@ -7,14 +7,21 @@ import contextlib
 import logging
 import os
 import secrets
-import signal
+import shutil
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from articraft.agent._child_process import child_environment
+from articraft.agent._child_process import (
+    IS_WINDOWS,
+    child_environment,
+    interrupt_process_tree,
+    new_process_group,
+    stop_process_tree,
+    track_process_tree,
+)
 from articraft.agent.tools._paths import scoped_path
 
 DEFAULT_YIELD_TIME_MS = 10_000
@@ -114,7 +121,7 @@ class ExecSession:
         if not self.alive or self.proc.stdin is None:
             raise ValueError(f"stdin is closed for exec session: {self.session_id}")
         if chars == "\x03":
-            _signal_process_group(self.proc, signal.SIGINT)
+            interrupt_process_tree(self.proc.pid)
             return
         self.proc.stdin.write(chars.encode("utf-8"))
         await self.proc.stdin.drain()
@@ -150,7 +157,7 @@ class ExecSession:
 
         timed_out = self.alive and timeout is not None and time.perf_counter() - started >= timeout
         if timed_out:
-            _signal_process_group(self.proc, signal.SIGKILL)
+            stop_process_tree(self.proc.pid)
             await self.proc.wait()
             out, out_omitted = self.stdout.drain()
             err, err_omitted = self.stderr.drain()
@@ -179,7 +186,7 @@ class ExecSession:
         self._closed = True
         wait_error: Exception | None = None
         if self.alive:
-            _signal_process_group(self.proc, signal.SIGKILL)
+            stop_process_tree(self.proc.pid)
             try:
                 await asyncio.wait_for(self.proc.wait(), timeout=SESSION_CLOSE_TIMEOUT)
             except Exception as exc:
@@ -206,7 +213,7 @@ class ExecSession:
 
     async def _reap_descendants_after_exit(self) -> None:
         await self.proc.wait()
-        _signal_process_group(self.proc, signal.SIGKILL)
+        stop_process_tree(self.proc.pid)
         # Wake any poll that is waiting. The stream readers signal once at EOF,
         # and a poll that woke on that signal before this task finished would
         # find the exit condition still false with nothing left to wake it, so
@@ -246,11 +253,11 @@ class ExecSessions:
                 f"before starting another command (session_id={live[0]})"
             )
         cwd = _cwd(workspace, args.get("cwd"))
-        command = [
-            _shell(args.get("shell")),
-            "-lc" if _bool(args.get("login"), default=True) else "-c",
+        command = shell_command(
             str(args["command"]),
-        ]
+            shell=args.get("shell"),
+            login=_bool(args.get("login"), default=True),
+        )
         proc = await asyncio.create_subprocess_exec(
             *command,
             cwd=cwd,
@@ -258,8 +265,9 @@ class ExecSessions:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
+            **new_process_group(),
         )
+        track_process_tree(proc.pid)
         session = ExecSession(
             session_id=self._allocate(),
             proc=proc,
@@ -334,7 +342,11 @@ def _cwd(workspace: Path, raw: object) -> Path:
 
 def _env(run_dir: Path, workspace: Path, shell: str) -> dict[str, str]:
     env = child_environment()
-    env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    if IS_WINDOWS:
+        # Git Bash's login profile changes to $HOME unless this is set.
+        env["CHERE_INVOKING"] = "1"
+    else:
+        env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
     env["SHELL"] = shell
     env["ARTICRAFT_RUN_DIR"] = str(run_dir)
     env["ARTICRAFT_WORKSPACE_DIR"] = str(workspace)
@@ -342,10 +354,42 @@ def _env(run_dir: Path, workspace: Path, shell: str) -> dict[str, str]:
     return env
 
 
-def _shell(value: object) -> str:
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return os.environ.get("SHELL") or "/bin/sh"
+def shell_command(command: str, *, shell: object = None, login: bool = True) -> list[str]:
+    """Argument vector that runs ``command`` in the requested or platform shell.
+
+    POSIX uses ``$SHELL`` or /bin/sh. Windows prefers Git Bash, so POSIX-style
+    inspection commands keep working, and falls back to cmd.exe.
+    """
+    name = shell.strip() if isinstance(shell, str) and shell.strip() else _default_shell()
+    stem = Path(name).stem.lower()
+    if stem == "cmd":
+        return [name, "/d", "/s", "/c", command]
+    if stem in {"powershell", "pwsh"}:
+        return [name, "-NoProfile", "-NonInteractive", "-Command", command]
+    return [name, "-lc" if login else "-c", command]
+
+
+def _default_shell() -> str:
+    if not IS_WINDOWS:
+        return os.environ.get("SHELL") or "/bin/sh"
+    return _windows_bash() or os.environ.get("COMSPEC") or "cmd.exe"
+
+
+def _windows_bash() -> str | None:
+    """Find Git Bash. The System32 ``bash.exe`` starts WSL, a different machine."""
+    candidates: list[Path] = []
+    if git := shutil.which("git"):
+        git_path = Path(git).resolve()
+        candidates += [git_path.parents[1] / "bin" / "bash.exe", git_path.parent / "bash.exe"]
+    if found := shutil.which("bash"):
+        candidates.append(Path(found))
+    for candidate in candidates:
+        lowered = str(candidate).lower()
+        if "system32" in lowered or "windowsapps" in lowered:
+            continue
+        if candidate.is_file():
+            return str(candidate)
+    return None
 
 
 def _bool(value: object, *, default: bool) -> bool:
@@ -393,20 +437,3 @@ def _char_budget(raw_tokens: object) -> int:
         except ValueError:
             tokens = MAX_OUTPUT_TOKENS
     return max(0, min(MAX_OUTPUT_BYTES, tokens * 4))
-
-
-def _signal_process_group(proc: asyncio.subprocess.Process, sig: int) -> None:
-    """Send ``sig`` to the process group, falling back to the direct child.
-
-    ``start_new_session=True`` makes each session its own group leader, so the
-    group id equals the child pid. ``killpg`` is unavailable on some platforms
-    (``AttributeError``); either signal may race process exit (``ProcessLookupError``).
-    """
-    pid = proc.pid
-    if pid is None:
-        return
-    try:
-        os.killpg(pid, sig)
-    except (AttributeError, ProcessLookupError):
-        with contextlib.suppress(ProcessLookupError):
-            proc.send_signal(sig)

@@ -656,7 +656,8 @@ def test_cli_points_to_the_completed_fcstd_artifact(
     result = CliRunner().invoke(app.cli, [command, str(tmp_path)])
 
     assert result.exit_code == 1
-    assert hint in result.output and artifact in result.output
+    # The CLI prints a native path, so compare with the platform separator.
+    assert hint in result.output and str(Path(artifact)) in result.output
 
 
 def test_main_args_accept_bare_prompt() -> None:

@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -14,7 +12,14 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from articraft import package_dir
-from articraft.agent._child_process import child_environment
+from articraft.agent._child_process import (
+    IS_WINDOWS,
+    child_environment,
+    new_process_group,
+    release_process_tree,
+    stop_process_tree,
+    track_process_tree,
+)
 from articraft.agent.record import Record
 from articraft.compiler.result import ArtifactFormat, CompilePayload, CompileResult
 from articraft.settings import DEFAULT_COMPILE_TIMEOUT_SECONDS, DEFAULT_OUTPUT_DIR
@@ -176,9 +181,31 @@ def _validate_run_id(run_id: str) -> str:
 
 
 def _link_sdk_docs(workspace: Path) -> None:
+    """Expose the packaged SDK docs at workspace/docs/sdk.
+
+    A symlink is preferred. Windows refuses symlinks without Developer Mode or
+    admin rights, so it falls back to a directory junction (no privilege needed)
+    and, as a last resort, a copy. The read tools resolve docs/sdk to the package
+    either way; the link only serves shell inspection.
+    """
     docs_dir = workspace / "docs"
     docs_dir.mkdir(exist_ok=True)
-    docs_dir.joinpath("sdk").symlink_to(package_dir / "sdk" / "docs", target_is_directory=True)
+    source = package_dir / "sdk" / "docs"
+    link = docs_dir / "sdk"
+    try:
+        link.symlink_to(source, target_is_directory=True)
+        return
+    except OSError:
+        pass
+    if IS_WINDOWS:
+        try:
+            import _winapi
+
+            _winapi.CreateJunction(str(source.resolve()), str(link))
+            return
+        except (ImportError, AttributeError, OSError):
+            pass
+    shutil.copytree(source, link)
 
 
 def _copy_revision_workspace(source_run: Path, run_dir: Path) -> None:
@@ -226,32 +253,27 @@ def _run_isolated_process(
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        start_new_session=True,
+        **new_process_group(),
     )
+    track_process_tree(proc.pid)
     try:
         stdout, stderr = proc.communicate(timeout=timeout_seconds)
     except subprocess.TimeoutExpired:
         stdout, stderr = _stop_timed_out_worker(proc)
         return _ProcessResult(stdout, stderr, proc.returncode, timed_out=True)
+    release_process_tree(proc.pid)
     return _ProcessResult(stdout, stderr, proc.returncode)
 
 
 def _stop_timed_out_worker(proc: subprocess.Popen[str]) -> tuple[str, str]:
-    _signal_worker_group(proc, signal.SIGTERM)
+    if proc.poll() is None:
+        stop_process_tree(proc.pid, force=False)
     try:
         return proc.communicate(timeout=1)
     except subprocess.TimeoutExpired:
-        _signal_worker_group(proc, signal.SIGKILL)
+        if proc.poll() is None:
+            stop_process_tree(proc.pid, force=True)
         return proc.communicate()
-
-
-def _signal_worker_group(proc: subprocess.Popen[str], sig: signal.Signals) -> None:
-    if proc.poll() is not None:
-        return
-    try:
-        os.killpg(proc.pid, sig)
-    except ProcessLookupError:
-        return
 
 
 def _finalize_payload(

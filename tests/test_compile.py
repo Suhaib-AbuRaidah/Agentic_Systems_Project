@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import json
-import os
-import signal
 import sys
 import time
 from pathlib import Path
 
 import pytest
+from harness import can_symlink, process_exists
 from PIL import Image
 
 import articraft.agent.workspace.local as local_module
+from articraft import package_dir
+from articraft.agent._child_process import stop_process_tree
 from articraft.agent.record import Record, read_conversation
 from articraft.agent.workspace.local import (
     DEFAULT_MAIN_PY,
@@ -28,24 +29,11 @@ def write_main(run_dir, code: str) -> None:
 def _assert_process_exited(pid: int) -> None:
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:
-        if not _process_exists(pid):
+        if not process_exists(pid):
             return
         time.sleep(0.05)
-    try:
-        os.kill(pid, signal.SIGKILL)
-    except ProcessLookupError:
-        return
+    stop_process_tree(pid)
     pytest.fail(f"process {pid} was still running after compile timeout")
-
-
-def _process_exists(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 def test_create_run_seeds_an_editable_scaffold_and_docs(tmp_path) -> None:
@@ -53,11 +41,32 @@ def test_create_run_seeds_an_editable_scaffold_and_docs(tmp_path) -> None:
     run_dir = env.create_run("seeded")
 
     assert run_dir.joinpath("workspace", "main.py").read_text() == DEFAULT_MAIN_PY
-    assert run_dir.joinpath("workspace", "docs", "sdk").is_symlink()
+    assert (
+        run_dir.joinpath("workspace", "docs", "sdk").resolve()
+        == (package_dir / "sdk" / "docs").resolve()
+    )
     assert Record.load(run_dir / "record.json") == Record(run_id="seeded")
 
 
+def test_create_run_falls_back_when_symlinks_are_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Default Windows refuses symlinks; runs still get readable SDK docs."""
+
+    def refuse(self: Path, *args: object, **kwargs: object) -> None:
+        raise OSError(1314, "A required privilege is not held by the client")
+
+    monkeypatch.setattr(Path, "symlink_to", refuse)
+    run_dir = LocalWorkspace(output_dir=tmp_path).create_run("no-symlinks")
+
+    docs = run_dir / "workspace" / "docs" / "sdk"
+    assert docs.joinpath("common", "00_quickstart.md").is_file()
+    assert not docs.is_symlink()
+
+
 def test_revision_keeps_synthesis_inputs_and_starts_with_fresh_results(tmp_path: Path) -> None:
+    if not can_symlink(tmp_path):
+        pytest.skip("this OS account cannot create symlinks (Windows needs Developer Mode)")
     source = LocalWorkspace(output_dir=tmp_path).create_run("source")
     task = source / "workspace" / "cam_task.json"
     task.write_text("{}")
@@ -71,7 +80,7 @@ def test_revision_keeps_synthesis_inputs_and_starts_with_fresh_results(tmp_path:
 
     revision = LocalWorkspace(output_dir=tmp_path, source_run=source).create_run("revision")
     workspace = revision / "workspace"
-    assert (workspace / "docs" / "sdk").is_symlink()
+    assert (workspace / "docs" / "sdk").resolve() == (package_dir / "sdk" / "docs").resolve()
     assert not (workspace / "linked_task.json").is_symlink()
     assert (workspace / "linked_task.json").read_text() == "{}"
     assert (workspace / "cam_output" / "result.json").is_file()
@@ -80,6 +89,8 @@ def test_revision_keeps_synthesis_inputs_and_starts_with_fresh_results(tmp_path:
 
 
 def test_revision_rejects_missing_source_and_external_workspace_links(tmp_path: Path) -> None:
+    if not can_symlink(tmp_path):
+        pytest.skip("this OS account cannot create symlinks (Windows needs Developer Mode)")
     source = tmp_path / "source"
     workspace = LocalWorkspace(output_dir=tmp_path, source_run=source)
     with pytest.raises(FileNotFoundError, match=r"missing workspace/main\.py"):

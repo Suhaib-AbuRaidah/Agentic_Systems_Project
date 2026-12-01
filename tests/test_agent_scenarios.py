@@ -241,7 +241,7 @@ render_view(
             calls(
                 tool_call(
                     "exec_command",
-                    {"command": '"$ARTICRAFT_PYTHON" previews.py'},
+                    {"command": '"$ARTICRAFT_PYTHON" previews.py', "yield_time_ms": 30_000},
                 )
             ),
             inspect_working_preview,
@@ -269,9 +269,11 @@ render_view(
     assert "workspace_path=qa/previews/body_section.png" in str(compile_outputs[-1]["output"])
     assert all("input_image" not in str(event["output"]) for event in compile_outputs)
     assert all("data:image" not in str(event["output"]) for event in compile_outputs)
+    # docs/sdk is the packaged SDK reference (a junction on Windows, which rglob enters).
     assert {
         path.relative_to(artifacts.workspace).as_posix()
         for path in artifacts.workspace.rglob("*.png")
+        if path.relative_to(artifacts.workspace).parts[0] != "docs"
     } == {"qa/previews/body_section.png"}
     assert not list(artifacts.run_dir.joinpath("result").rglob("*.png"))
 

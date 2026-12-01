@@ -54,6 +54,37 @@ jobs:
       - name: Test
         run: uv run --frozen --extra gui pytest -q -m 'not live and not volume'
 
+  windows-tests:
+    name: tests (windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.9.17"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --extra gui --group dev --group sim --frozen
+
+      # Offline lane only. FreeCAD/Chrono tests skip with a reason: their native
+      # runtime installs through conda and bash on Linux or macOS.
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run --frozen --extra gui pytest -q -rs -m "not live and not volume"
+
   dist:
     name: dist (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
