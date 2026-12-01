@@ -21,6 +21,7 @@ from typing import Any, Literal, cast, get_args
 from articraft.agent import Agent, events
 from articraft.agent.provider import create_model
 from articraft.agent.provider.anthropic import anthropic_api_key_value
+from articraft.agent.record import verdict
 from articraft.agent.workspace import LocalWorkspace
 from articraft.compiler.result import ArtifactFormat
 from articraft.settings import Settings, get_settings
@@ -50,11 +51,20 @@ class GenerationResult:
     cost: float = 0.0
     token_usage: dict[str, int] = field(default_factory=dict)
     compile_report: dict[str, Any] | None = None
+    duration: float = 0.0
+    repair_rounds: int = 0
+    needs_review: bool = False
+    review_reasons: list[str] = field(default_factory=list)
 
     @property
     def succeeded(self) -> bool:
         """Whether the agent produced an artifact."""
         return self.status == "success"
+
+    @property
+    def verdict(self) -> str:
+        """The user-facing result; see ``articraft.agent.record.verdict``."""
+        return verdict(self.status, self.review_reasons if self.needs_review else ())
 
 
 def generate(
@@ -257,7 +267,11 @@ async def _run_generation(
         **({"source_run": source_run} if source_run is not None else {}),
     )
     model_client = create_model(settings)
-    agent_kwargs: dict[str, Any] = {"max_turns": settings.max_turns}
+    agent_kwargs: dict[str, Any] = {
+        "max_turns": settings.max_turns,
+        "max_repair_rounds": settings.max_repair_rounds,
+        "max_cost_usd": settings.max_cost_usd,
+    }
     if on_event is not None:
         agent_kwargs["on_event"] = on_event
     return await Agent(model_client, workspace, **agent_kwargs).run(prompt, image_path=image_path)
@@ -317,6 +331,10 @@ def _result_from_payload(payload: dict[str, Any]) -> GenerationResult:
         cost=float(payload.get("cost") or 0.0),
         token_usage=token_usage,
         compile_report=compile_report,
+        duration=float(payload.get("duration") or 0.0),
+        repair_rounds=int(payload.get("repair_rounds") or 0),
+        needs_review=bool(payload.get("needs_review")),
+        review_reasons=[str(reason) for reason in payload.get("review_reasons") or []],
     )
 
 

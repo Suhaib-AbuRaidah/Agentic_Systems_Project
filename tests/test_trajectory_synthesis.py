@@ -2,14 +2,22 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 from build123d import Box, Pos
-from harness import ModelQuery, WarmEnvironment, calls, run, run_scenario, text, tool_call
+from harness import (
+    ModelQuery,
+    WarmEnvironment,
+    calls,
+    process_exists,
+    run,
+    run_scenario,
+    text,
+    tool_call,
+)
 from scipy.optimize import OptimizeResult
 from scipy.spatial.transform import Rotation
 
@@ -328,19 +336,21 @@ def test_tool_timeout_and_cancellation_leave_no_live_worker(tmp_path, cancel):
     (task.parent / "trajectory.py").write_text(
         "import os, time\nfrom pathlib import Path\n"
         "Path(__file__).with_suffix('.pid').write_text(str(os.getpid()))\n"
-        "time.sleep(30)\n"
+        "time.sleep(120)\n"
     )
     ctx = ToolContext(env, run_dir, run_dir / "workspace")
+    # The worker's cold imports take longer on Windows before the script starts.
+    timeout = 8 if sys.platform != "win32" else 30
 
     async def invoke():
         pending = asyncio.ensure_future(
             get("synthesize_trajectory").run(
                 ctx,
-                {"task_path": "task.json", "timeout_seconds": 8 if not cancel else 15},
+                {"task_path": "task.json", "timeout_seconds": timeout if not cancel else 45},
             )
         )
         if cancel:
-            async with asyncio.timeout(10):
+            async with asyncio.timeout(timeout + 2):
                 while not (task.parent / "trajectory.pid").is_file():
                     await asyncio.sleep(0.02)
             pending.cancel()
@@ -353,8 +363,7 @@ def test_tool_timeout_and_cancellation_leave_no_live_worker(tmp_path, cancel):
     request = json.loads((run_dir / "trajectory_request.json").read_text())
     assert not (ctx.workspace / request["output"] / "result.json").exists()
     pid = int((task.parent / "trajectory.pid").read_text())
-    with pytest.raises(ProcessLookupError):
-        os.kill(pid, 0)
+    assert not process_exists(pid)
 
 
 def test_tool_reports_unsatisfied_task_separately_from_worker_failure(tmp_path):

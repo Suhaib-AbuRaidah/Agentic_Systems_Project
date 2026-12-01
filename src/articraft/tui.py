@@ -25,7 +25,7 @@ from rich.text import Text
 
 from articraft.agent import events
 from articraft.agent.provider import context_window_tokens_for
-from articraft.agent.record import Record, read_conversation
+from articraft.agent.record import REVIEW_LABEL, Record, read_conversation
 
 EventHandler = Callable[[events.Event], None]
 LiveRun = Callable[[EventHandler], Coroutine[Any, Any, dict[str, Any]]]
@@ -107,6 +107,8 @@ def replay_run(run_dir: Path, *, delay: float = 0.0, console: Console | None = N
                 turns=renderer.turn,
                 cost=record.cost,
                 token_usage=record.token_usage,
+                needs_review=record.needs_review,
+                review_reasons=list(record.review_reasons),
             )
         )
     )
@@ -212,7 +214,9 @@ class RunRenderer:
 
     def final_summary(self, event: events.RunFinished) -> Text:
         ok = event.status == "success"
-        parts = [f"{'✓' if ok else '✗'} {event.status or 'unknown'}"]
+        review = ok and event.needs_review
+        label = REVIEW_LABEL if review else ("PASS" if ok else "FAIL")
+        parts = [f"{'✓' if ok else '✗'} {label}"]
         if event.run:
             parts.append(event.run)
         if event.turns:
@@ -223,7 +227,11 @@ class RunRenderer:
             parts.append(f"cost {_format_cost(event.cost)}")
         if event.token_usage.get("total_tokens"):
             parts.append(f"tokens {_format_tokens(event.token_usage['total_tokens'])}")
-        line = Text(" · ".join(parts), style="bold green" if ok else "bold red")
+        style = "bold yellow" if review else ("bold green" if ok else "bold red")
+        line = Text(" · ".join(parts), style=style)
+        if review:
+            for reason in event.review_reasons:
+                line.append("\n  review: " + _clip(reason, 200), style="yellow")
         if not ok and event.error:
             line.append("\n  " + _clip(event.error, 200), style="red")
         return line

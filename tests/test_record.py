@@ -22,6 +22,10 @@ def test_record_saves_slim_run_summary(tmp_path) -> None:
         "result",
         "cost",
         "token_usage",
+        "duration",
+        "repair_rounds",
+        "needs_review",
+        "review_reasons",
     }
 
 
@@ -35,6 +39,10 @@ def test_record_round_trips_all_fields(tmp_path) -> None:
         result="result/model.usdz",
         cost=1.25,
         token_usage={"input": 10, "output": 4},
+        duration=12.5,
+        repair_rounds=2,
+        needs_review=True,
+        review_reasons=["verifier diagnostic: overlap"],
     )
 
     record.save(path)

@@ -5,11 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "articraft"
 dynamic = ["version"]
-description = "A small reference agent for generating articulated build123d objects."
+description = "An agent that generates articulated mechanisms and verifies their motion. AUB EECE 503P project built on Articraft."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
-authors = [{ name = "Matthew Zhou" }]
+authors = [
+    { name = "Ahmad Jouni" },
+    { name = "Julia Issa" },
+    { name = "Suhaib Abu Raidah" },
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "License :: OSI Approved :: Apache Software License",
@@ -46,8 +50,10 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/mattzh72/articraft"
-Issues = "https://github.com/mattzh72/articraft/issues"
+Repository = "https://github.com/Suhaib-AbuRaidah/Agentic_Systems_Project"
+Issues = "https://github.com/Suhaib-AbuRaidah/Agentic_Systems_Project/issues"
+# Built on Articraft by Matthew Zhou (Apache 2.0); see LICENSE and README.
+Upstream = "https://github.com/mattzh72/articraft"
 
 [project.optional-dependencies]
 gui = ["PySide6-Essentials==6.8.3"]
@@ -123,6 +129,8 @@ markers = [
 line-length = 100
 target-version = "py311"
 extend-exclude = [
+    # Verbatim agent output kept as a trace; it is evidence, not package code.
+    "docs/traces",
     "src/articraft/sdk/docs/build123d/assets",
     "src/articraft/sdk/docs/build123d/examples",
     "src/articraft/sdk/docs/build123d/snippets",

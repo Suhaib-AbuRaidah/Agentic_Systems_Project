@@ -10,7 +10,7 @@ import typer
 from pydantic import ValidationError
 
 from articraft import api
-from articraft.agent.record import Record
+from articraft.agent.record import Record, verdict
 from articraft.compiler.result import ArtifactFormat
 from articraft.compiler.worker import texture_run
 from articraft.settings import DEFAULT_OUTPUT_DIR, Settings, get_settings
@@ -397,7 +397,15 @@ def _report_settings_error(exc: ValidationError) -> None:
 
 def _print_result(result: dict[str, object]) -> None:
     typer.echo(f"status: {result.get('status', '')}")
+    reasons = result.get("review_reasons") if result.get("needs_review") else None
+    review = [str(reason) for reason in reasons] if isinstance(reasons, list) else []
+    typer.echo(f"verdict: {verdict(str(result.get('status', '')), review)}")
     typer.echo(f"run: {result.get('run', '')}")
+    typer.echo(
+        f"compiles: {result.get('attempts', 0)} · repair rounds: {result.get('repair_rounds', 0)}"
+        f" · duration: {float(str(result.get('duration') or 0)):.1f}s"
+        f" · cost: ${float(str(result.get('cost') or 0)):.4f}"
+    )
     if result.get("result"):
         typer.echo(f"result: {result['result']}")
     if result.get("message"):
@@ -409,7 +417,16 @@ def _print_result(result: dict[str, object]) -> None:
 
 
 def main() -> None:
+    _tolerate_narrow_encodings()
     cli(args=_app_args(sys.argv[1:]), prog_name="articraft")
+
+
+def _tolerate_narrow_encodings() -> None:
+    """Replace characters a Windows code page cannot print instead of crashing."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(errors="replace")
 
 
 def _app_args(argv: list[str]) -> list[str]:

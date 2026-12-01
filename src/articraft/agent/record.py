@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,16 @@ class Record:
     result: str = ""
     cost: float = 0.0
     token_usage: dict[str, int] = field(default_factory=dict)
+    duration: float = 0.0
+    repair_rounds: int = 0
+    needs_review: bool = False
+    review_reasons: list[str] = field(default_factory=list)
     source_run_id: str = ""
+
+    @property
+    def verdict(self) -> str:
+        """The user-facing result; see ``verdict()``."""
+        return verdict(self.status, self.review_reasons if self.needs_review else ())
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -36,6 +46,25 @@ class Record:
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
+
+
+# The en dash is part of the documented label users see.
+REVIEW_LABEL = "PASS – needs review"  # noqa: RUF001
+
+
+def verdict(status: str, review_reasons: Sequence[str] = ()) -> str:
+    """The user-facing result of a run.
+
+    PASS: the verifier passed and found nothing for a person to check.
+    REVIEW_LABEL: it passed, but a check was skipped or the generated code
+    declared an exception; the reasons say what to look at.
+    FAIL: no verified artifact.
+    """
+    if status != "success":
+        return "FAIL"
+    if review_reasons:
+        return f"{REVIEW_LABEL}: " + "; ".join(review_reasons)
+    return "PASS"
 
 
 def append_conversation(path: Path, event: dict[str, Any]) -> None:

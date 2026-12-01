@@ -35,7 +35,9 @@ def _wait(check: Callable[[], bool]) -> None:
 
 @pytest.fixture
 def window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[MainWindow]:
-    pytest.importorskip("PySide6")
+    pytest.importorskip(
+        "PySide6.QtWidgets", reason="Qt needs system graphics libraries (on Linux: libegl1)"
+    )
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
 
@@ -282,7 +284,9 @@ def test_desktop_cancel_waits_for_cleanup_without_blocking(
 def test_gui_cli_entry_uses_existing_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pytest.importorskip("PySide6")
+    pytest.importorskip(
+        "PySide6.QtWidgets", reason="Qt needs system graphics libraries (on Linux: libegl1)"
+    )
     from articraft import gui
 
     settings = Settings()

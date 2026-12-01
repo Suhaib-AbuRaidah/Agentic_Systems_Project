@@ -60,7 +60,13 @@ def _run_label(run_dir: Path, record: Record) -> str:
     except ValueError:
         slug, stamp = run_dir.name, ""
     name = slug.replace("-", " ").capitalize() or run_dir.name
-    status = "Cancelled" if record.error == "generation cancelled" else record.status.capitalize()
+    if record.error == "generation cancelled":
+        status = "Cancelled"
+    elif record.status in {"success", "error"}:
+        # PASS, the needs-review pass, or FAIL; the reasons show when the run is selected.
+        status = record.verdict.split(":", 1)[0]
+    else:
+        status = record.status.capitalize()
     return f"{name}\n{stamp + '  ·  ' if stamp else ''}{status}"
 
 
@@ -403,8 +409,16 @@ class MainWindow(QMainWindow):
             error=result.error,
             cost=result.cost,
             token_usage=result.token_usage,
+            duration=result.duration,
+            repair_rounds=result.repair_rounds,
+            needs_review=result.needs_review,
+            review_reasons=list(result.review_reasons),
         )
-        self._status = "Generation complete" if result.succeeded else "Generation failed"
+        # PASS, the needs-review pass, or FAIL, with the reasons below.
+        self._status = result.verdict.split(":", 1)[0]
+        if result.needs_review:
+            reasons = "\n".join(f"• {reason}" for reason in result.review_reasons)
+            self.live.append(label(f"Check before you trust this build:\n{reasons}", wrap=True))
         if result.error:
             self.live.append(label(result.error, "error", wrap=True))
 

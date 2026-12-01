@@ -241,7 +241,7 @@ render_view(
             calls(
                 tool_call(
                     "exec_command",
-                    {"command": '"$ARTICRAFT_PYTHON" previews.py'},
+                    {"command": '"$ARTICRAFT_PYTHON" previews.py', "yield_time_ms": 30_000},
                 )
             ),
             inspect_working_preview,
@@ -269,9 +269,11 @@ render_view(
     assert "workspace_path=qa/previews/body_section.png" in str(compile_outputs[-1]["output"])
     assert all("input_image" not in str(event["output"]) for event in compile_outputs)
     assert all("data:image" not in str(event["output"]) for event in compile_outputs)
+    # docs/sdk is the packaged SDK reference (a junction on Windows, which rglob enters).
     assert {
         path.relative_to(artifacts.workspace).as_posix()
         for path in artifacts.workspace.rglob("*.png")
+        if path.relative_to(artifacts.workspace).parts[0] != "docs"
     } == {"qa/previews/body_section.png"}
     assert not list(artifacts.run_dir.joinpath("result").rglob("*.png"))
 
@@ -385,3 +387,100 @@ def test_script_exhaustion_surfaces_as_a_model_failure(tmp_path: Path) -> None:
 
     assert artifacts.record.status == "error"
     assert "ScriptExhaustedError" in artifacts.record.error
+
+
+# ---------------------------------------------------------------------------
+# Verifier safety: review flags, repair cap, cost cap, persisted run facts
+# ---------------------------------------------------------------------------
+
+
+def test_allowed_overlap_marks_the_run_for_review(tmp_path: Path) -> None:
+    """Generated code cannot silently whitelist a collision: the run needs review."""
+    artifacts = run_scenario(
+        "a press-fit pin",
+        [write_main(OVERLAP_ALLOWED_MAIN), compile_workspace(), text("done")],
+        env=WarmEnvironment(output_dir=tmp_path),
+        max_turns=4,
+    )
+
+    record = artifacts.record
+    assert record.status == "success"
+    assert record.needs_review is True
+    assert any(
+        "generated code allowed an overlap between base and pin" in reason
+        for reason in record.review_reasons
+    ), record.review_reasons
+    assert record.verdict.startswith("PASS – needs review: ")  # noqa: RUF001
+    finished = artifacts.recorder.finished
+    assert finished is not None
+    assert finished.needs_review is True
+    assert finished.review_reasons == record.review_reasons
+
+
+def test_record_persists_duration_rounds_and_the_usdz_review_reason(tmp_path: Path) -> None:
+    artifacts = run_scenario(
+        "a box",
+        [write_main(GOOD_MAIN_PY), compile_workspace(), text("done")],
+        env=WarmEnvironment(output_dir=tmp_path),
+        max_turns=4,
+    )
+
+    record = artifacts.record
+    assert record.status == "success"
+    assert record.duration > 0
+    assert record.repair_rounds == 0
+    # A plain USDZ build has no solver re-check or Chrono solve behind its motion.
+    assert record.needs_review is True
+    assert any("USDZ output" in reason for reason in record.review_reasons)
+
+
+def test_repair_cap_ends_the_run_and_keeps_the_last_passing_version(tmp_path: Path) -> None:
+    artifacts = run_scenario(
+        "a box",
+        [
+            write_main(GOOD_MAIN_PY),
+            compile_workspace(),
+            write_main(BROKEN_NO_RUN_TESTS),
+            compile_workspace(),
+            compile_workspace(),
+            compile_workspace(),
+            compile_workspace(),
+        ],
+        env=WarmEnvironment(output_dir=tmp_path),
+        max_turns=20,
+        max_repair_rounds=3,
+    )
+
+    record = artifacts.record
+    assert record.status == "error"
+    assert record.error.startswith("repair cap reached: 4 compiles failed in a row")
+    assert "Kept the last passing version: result/usdz/0000.usdz" in record.error
+    assert artifacts.run_dir.joinpath("result", "usdz", "0000.usdz").is_file()
+    assert record.repair_rounds == 3
+    assert record.attempts == 5
+    assert record.verdict == "FAIL"
+
+
+def test_cost_cap_stops_the_run_cleanly(tmp_path: Path) -> None:
+    artifacts = run_scenario(
+        "a box",
+        [
+            calls(tool_call("write", {"path": "main.py", "content": GOOD_MAIN_PY}), cost=0.3),
+            calls(tool_call("compile"), cost=0.3),
+            calls(
+                tool_call("write", {"path": "main.py", "content": BROKEN_NO_RUN_TESTS}),
+                cost=0.6,
+            ),
+        ],
+        env=WarmEnvironment(output_dir=tmp_path),
+        max_turns=10,
+        max_cost_usd=1.0,
+    )
+
+    record = artifacts.record
+    assert record.status == "error"
+    assert record.error.startswith("cost cap reached: the run spent $1.2000")
+    assert "Kept the last passing version: result/usdz/0000.usdz" in record.error
+    assert record.cost == 1.2
+    # The over-budget reply's tool call never ran.
+    assert artifacts.workspace.joinpath("main.py").read_text(encoding="utf-8") == GOOD_MAIN_PY

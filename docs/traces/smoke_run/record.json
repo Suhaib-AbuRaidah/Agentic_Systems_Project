@@ -1,0 +1,19 @@
+{
+  "run_id": "20261201-172525-a-planar-four-bar-linkage-ground-link-120-mm-cra",
+  "status": "success",
+  "attempts": 5,
+  "error": "",
+  "result": "result/usdz/0003.usdz",
+  "cost": 0.12789658,
+  "token_usage": {
+    "input_tokens": 4697682,
+    "output_tokens": 35034,
+    "cache_write_tokens": 551244,
+    "cached_input_tokens": 4146330,
+    "total_tokens": 4732716
+  },
+  "duration": 822.464,
+  "repair_rounds": 2,
+  "needs_review": false,
+  "review_reasons": []
+}

@@ -118,7 +118,11 @@ def test_cli_runs_agent_with_only_core_overrides(
         "physics_enabled": False,
         "artifact_format": artifact_format or "auto",
     }
-    assert FakeAgent.instances[0].kwargs == {"max_turns": 123}
+    assert FakeAgent.instances[0].kwargs == {
+        "max_turns": 123,
+        "max_repair_rounds": 3,
+        "max_cost_usd": None,
+    }
     assert FakeAgent.instances[0].prompt == "make a hinge"
     assert FakeAgent.instances[0].image_path is None
 
@@ -155,7 +159,11 @@ def test_cli_applies_textures_only_after_generation(monkeypatch) -> None:
     )
 
     assert result.exit_code == 0
-    assert FakeAgent.instances[0].kwargs == {"max_turns": 100}
+    assert FakeAgent.instances[0].kwargs == {
+        "max_turns": 100,
+        "max_repair_rounds": 3,
+        "max_cost_usd": None,
+    }
     assert FakeAgent.instances[0].prompt == "make a steel ball"
     assert applied == [FakeAgent.result]
 
@@ -604,7 +612,7 @@ def test_cli_replays_recorded_run(tmp_path: Path) -> None:
     assert "make a box" in result.output
     assert "write(main.py)" in result.output
     assert "compile ok" in result.output
-    assert "success" in result.output
+    assert "PASS" in result.output
 
 
 def test_cli_replay_missing_run_exits_nonzero(tmp_path: Path) -> None:
@@ -656,7 +664,8 @@ def test_cli_points_to_the_completed_fcstd_artifact(
     result = CliRunner().invoke(app.cli, [command, str(tmp_path)])
 
     assert result.exit_code == 1
-    assert hint in result.output and artifact in result.output
+    # The CLI prints a native path, so compare with the platform separator.
+    assert hint in result.output and str(Path(artifact)) in result.output
 
 
 def test_main_args_accept_bare_prompt() -> None:

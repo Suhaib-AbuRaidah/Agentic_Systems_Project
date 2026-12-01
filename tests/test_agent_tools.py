@@ -5,15 +5,16 @@ import base64
 import json
 import logging
 import math
-import os
 import shlex
 import sys
 import time
+from pathlib import Path
 
 import pytest
-from harness import fake_compile_payload
+from harness import can_symlink, fake_compile_payload, process_exists
 from PIL import Image
 
+from articraft import package_dir
 from articraft.agent.images import LIMITS, prepare_image
 from articraft.agent.tools import ToolContext, get, schemas
 from articraft.agent.tools._core import workspace_digest
@@ -402,11 +403,14 @@ def test_create_run_links_sdk_docs(tmp_path) -> None:
     ctx = context(tmp_path)
 
     link = ctx.workspace / "docs" / "sdk"
-    assert link.is_symlink()
+    # A symlink, or a junction on Windows without symlink rights.
+    assert link.resolve() == (package_dir / "sdk" / "docs").resolve()
     assert link.joinpath("common", "00_quickstart.md").is_file()
 
 
 def test_workspace_digest_ignores_docs_caches_and_temp_files(tmp_path) -> None:
+    if not can_symlink(tmp_path):
+        pytest.skip("this OS account cannot create symlinks (Windows needs Developer Mode)")
     ctx = context(tmp_path)
     baseline = workspace_digest(ctx.workspace)
 
@@ -431,7 +435,11 @@ def test_workspace_digest_ignores_docs_caches_and_temp_files(tmp_path) -> None:
     ):
         ctx.workspace.joinpath(name).write_text("ignored", encoding="utf-8")
     docs = ctx.workspace / "docs"
-    docs.joinpath("sdk").unlink()
+    link = docs.joinpath("sdk")
+    if link.is_symlink():
+        link.unlink()
+    else:
+        link.rmdir()  # a Windows junction
     docs.rmdir()
     external_docs = tmp_path / "external-docs"
     external_docs.mkdir()
@@ -446,6 +454,8 @@ def test_workspace_digest_ignores_docs_caches_and_temp_files(tmp_path) -> None:
 
 
 def test_workspace_digest_hashes_non_doc_symlink_targets(tmp_path) -> None:
+    if not can_symlink(tmp_path):
+        pytest.skip("this OS account cannot create symlinks (Windows needs Developer Mode)")
     ctx = context(tmp_path)
     target = tmp_path / "shared.py"
     target.write_text("VALUE = 1\n", encoding="utf-8")
@@ -573,12 +583,19 @@ render_view(
         encoding="utf-8",
     )
 
-    result = run(
-        get("exec_command").run(
-            ctx,
-            {"command": '"$ARTICRAFT_PYTHON" previews.py'},
+    async def render() -> dict[str, object]:
+        # A cold build123d import can outlast one yield on Windows; keep polling.
+        result = await get("exec_command").run(
+            ctx, {"command": '"$ARTICRAFT_PYTHON" previews.py', "yield_time_ms": 30_000}
         )
-    )
+        deadline = time.monotonic() + 120
+        while result["running"] and time.monotonic() < deadline:
+            result = await get("write_stdin").run(
+                ctx, {"session_id": result["session_id"], "yield_time_ms": 30_000}
+            )
+        return result
+
+    result = run(render())
 
     assert result["returncode"] == 0, result
     assert ctx.compile_result is None
@@ -630,9 +647,10 @@ def test_exec_command_returns_session_and_write_stdin_polls(tmp_path) -> None:
 
     async def exercise() -> tuple[dict[str, object], dict[str, object]]:
         first = await get("exec_command").run(ctx, {"command": command, "yield_time_ms": 50})
+        # The poll returns at exit; the ceiling covers slow process start on Windows.
         second = await get("write_stdin").run(
             ctx,
-            {"session_id": first["session_id"], "yield_time_ms": 1000},
+            {"session_id": first["session_id"], "yield_time_ms": 10_000},
         )
         return first, second
 
@@ -640,7 +658,7 @@ def test_exec_command_returns_session_and_write_stdin_polls(tmp_path) -> None:
 
     assert first["running"] is True
     assert first["session_id"] is not None
-    assert second["stdout"] == "late\n"
+    assert str(second["stdout"]).replace("\r\n", "\n") == "late\n"
     assert second["returncode"] == 0
 
 
@@ -669,13 +687,14 @@ def test_write_stdin_sends_input(tmp_path) -> None:
         first = await get("exec_command").run(ctx, {"command": command, "yield_time_ms": 50})
         second = await get("write_stdin").run(
             ctx,
-            {"session_id": first["session_id"], "chars": "hello\n", "yield_time_ms": 1000},
+            {"session_id": first["session_id"], "chars": "hello\n", "yield_time_ms": 10_000},
         )
         return first, second
 
     _first, second = run(exercise())
 
-    assert second["stdout"] == "HELLO\n"
+    # Windows Python writes CRLF to a pipe.
+    assert str(second["stdout"]).replace("\r\n", "\n") == "HELLO\n"
     assert second["returncode"] == 0
 
 
@@ -709,16 +728,10 @@ def test_exec_sessions_aclose_logs_cleanup_errors(caplog) -> None:
     assert "failed to close exec session 7 during run cleanup" in caplog.text
 
 
-def _process_exists(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Git Bash reports an MSYS pid for $!, which is not a Windows process id",
+)
 def test_exec_reaps_detached_descendants_after_exit(tmp_path) -> None:
     """A command's detached children die with the tracked shell."""
     ctx = context(tmp_path)
@@ -736,9 +749,9 @@ def test_exec_reaps_detached_descendants_after_exit(tmp_path) -> None:
 
     pid = int(str(result["stdout"]).strip())
     deadline = time.monotonic() + 5
-    while _process_exists(pid) and time.monotonic() < deadline:
+    while process_exists(pid) and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert not _process_exists(pid)
+    assert not process_exists(pid)
 
 
 def test_exec_command_zero_output_budget_returns_only_a_truncation_marker(tmp_path) -> None:
@@ -808,3 +821,31 @@ def test_cached_compile_success_resets_failure_streak(tmp_path) -> None:
     assert result["status"] == "success"
     assert ctx.last_compile_failure_signature is None
     assert ctx.consecutive_compile_failures == 0
+
+
+def test_sentinel_env_outside_the_run_threat_model(tmp_path) -> None:
+    """Threat model fixture: a fake .env beside the run folder.
+
+    The file tools refuse it. exec_command runs a real shell as the user, so it
+    CAN read it: there is no OS sandbox. This test records that residual risk
+    (docs/THREAT_MODEL.md); a future sandbox should flip the second assertion.
+    """
+    sentinel = tmp_path / ".env"
+    sentinel.write_text("OPENAI_API_KEY=sentinel-not-a-real-key\n", encoding="utf-8")
+    ctx = context(tmp_path)
+    relative = Path("..") / ".." / ".env"
+    assert ctx.workspace.joinpath(relative).resolve() == sentinel.resolve()
+
+    with pytest.raises(ValueError, match="inside"):
+        run(get("read").run(ctx, {"path": relative.as_posix()}))
+
+    result = run(
+        get("exec_command").run(
+            ctx,
+            {
+                "command": '"$ARTICRAFT_PYTHON" -c "print(open(\'../../.env\').read())"',
+                "yield_time_ms": 30_000,
+            },
+        )
+    )
+    assert "sentinel-not-a-real-key" in str(result["stdout"])  # residual risk, by design

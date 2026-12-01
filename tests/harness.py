@@ -29,7 +29,6 @@ import itertools
 import json
 import os
 import queue
-import signal
 import subprocess
 import sys
 import threading
@@ -40,6 +39,11 @@ from pathlib import Path
 from typing import Any, ClassVar, Literal, TypeVar, cast
 
 from articraft.agent import Agent, Model, events
+from articraft.agent._child_process import (
+    new_process_group,
+    stop_process_tree,
+    track_process_tree,
+)
 from articraft.agent.record import Record, read_conversation
 from articraft.agent.tools import Tool, ToolContext
 from articraft.agent.tools._core import schema as _tool_schema
@@ -65,6 +69,41 @@ T = TypeVar("T")
 Response = dict[str, Any]
 ToolCall = dict[str, Any]
 Messages = list[dict[str, Any]]
+
+
+def process_exists(pid: int) -> bool:
+    """Whether ``pid`` is alive, without signalling it (os.kill(pid, 0) kills on Windows)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def can_symlink(directory: Path) -> bool:
+    """Whether this OS account may create symlinks (Windows needs Developer Mode or admin)."""
+    probe = directory / ".symlink-probe"
+    try:
+        probe.symlink_to(directory, target_is_directory=True)
+    except OSError:
+        return False
+    probe.unlink()
+    return True
 
 
 def run(awaitable: Awaitable[T]) -> T:
@@ -264,7 +303,8 @@ _SERVER_SCRIPT = Path(__file__).resolve().parent / "_compile_server.py"
 # A fresh worker announces readiness (its first stdout line) once its imports
 # are done. The allowance bounds that handshake, so the per-compile timeout
 # can always bound the compile itself, spawn or no spawn.
-_WORKER_STARTUP_ALLOWANCE = 30.0
+# Windows imports the CAD stack far more slowly on a cold start.
+_WORKER_STARTUP_ALLOWANCE = 30.0 if sys.platform != "win32" else 90.0
 
 
 class CompileServerError(RuntimeError):
@@ -398,8 +438,9 @@ class _CompileServer:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
-            start_new_session=True,
+            **new_process_group(),
         )
+        track_process_tree(self._proc.pid)
         reader = threading.Thread(
             target=self._read_lines,
             args=(self._proc, self._generation),
@@ -435,13 +476,11 @@ class _CompileServer:
         if proc.poll() is not None:
             proc.wait()
             return
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGTERM)
+        stop_process_tree(proc.pid, force=False)
         try:
             proc.wait(timeout=1)
         except subprocess.TimeoutExpired:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
+            stop_process_tree(proc.pid)
             proc.wait()
 
 
@@ -563,6 +602,7 @@ def run_scenario(
     max_turns: int = 10,
     assert_exhausted: bool = True,
     on_event: Callable[[events.Event], None] | None = None,
+    **agent_options: Any,
 ) -> RunArtifacts:
     """Run the full agent loop and return its artifacts.
 
@@ -573,7 +613,8 @@ def run_scenario(
     finite harness models must be consumed exactly; pass
     ``assert_exhausted=False`` for open-ended or live runs. Every event also
     flows to ``on_event`` when given (the artifacts recorder always sees it
-    too).
+    too). Other keyword arguments go to ``Agent`` (for example the repair and
+    cost caps).
     """
     if model is None:
         if script is None:
@@ -592,7 +633,7 @@ def run_scenario(
         if on_event is not None:
             on_event(event)
 
-    agent = Agent(model, env, max_turns=max_turns, on_event=callback)
+    agent = Agent(model, env, max_turns=max_turns, on_event=callback, **agent_options)
     result = run(agent.run(prompt, run_id=run_id))
     if assert_exhausted:
         check = getattr(model, "assert_exhausted", None)

@@ -54,12 +54,13 @@ never compile at all and can use either environment.
 ## Live tests
 
 A bare `uv run pytest -q` includes live generation. It reads `OPENAI_API_KEY`
-from the environment or `.env`; missing credentials fail the live test.
+from the environment or `.env` and makes a paid call when a key is present; with no
+key, the live test skips. Use the offline command below for routine checks.
 The live test uses the production turn budget. Scripted scenarios keep a
 shorter default so an unexpected extra turn fails quickly.
 
 ```bash
-uv run pytest -q                              # full suite, including paid calls
+uv run pytest -q                              # full suite; paid call if a key is set
 uv run pytest -q -m live                      # real generation only
 uv run pytest -q -m 'not live and not volume'  # no credentials needed
 ```

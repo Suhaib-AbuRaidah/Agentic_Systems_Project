@@ -285,7 +285,7 @@ def test_final_summary_success() -> None:
     console.print(summary)
 
     out = _text(console)
-    assert "success" in out
+    assert "PASS" in out
     assert "runs/run-x" in out
     assert "3 turns" in out
     assert "cost $0.012345" in out
@@ -300,8 +300,25 @@ def test_final_summary_error_includes_message() -> None:
     console.print(summary)
 
     out = _text(console)
-    assert "error" in out
+    assert "FAIL" in out
     assert "compile failed" in out
+
+
+def test_final_summary_shows_review_reasons() -> None:
+    renderer, console = _renderer()
+    summary = renderer.final_summary(
+        events.RunFinished(
+            status="success",
+            run="runs/run-x",
+            needs_review=True,
+            review_reasons=["generated code allowed an overlap between base and pin: fit"],
+        )
+    )
+    console.print(summary)
+
+    out = _text(console)
+    assert "needs review" in out
+    assert "allowed an overlap between base and pin" in out
 
 
 def test_replay_rows_resolve_tool_names() -> None:

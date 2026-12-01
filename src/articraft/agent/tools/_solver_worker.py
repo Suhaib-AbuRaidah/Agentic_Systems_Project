@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import os
-import signal
 import sys
 from pathlib import Path
 
-from articraft.agent._child_process import child_environment
+from articraft.agent._child_process import (
+    child_environment,
+    new_process_group,
+    release_process_tree,
+    stop_process_tree,
+    track_process_tree,
+)
 
 
 async def _relay(stream: asyncio.StreamReader) -> str:
@@ -32,7 +35,7 @@ async def run_solver_worker(
             *args,
             cwd=workspace,
             env=child_environment(),
-            start_new_session=True,
+            **new_process_group(),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -45,6 +48,7 @@ async def run_solver_worker(
         except asyncio.CancelledError:
             # Finish spawning so cancellation can kill the child we own.
             cancelled = True
+    track_process_tree(proc.pid)
     assert proc.stdout is not None and proc.stderr is not None
     stdout = asyncio.create_task(proc.stdout.read())
     stderr = asyncio.create_task(_relay(proc.stderr))
@@ -64,8 +68,7 @@ async def run_solver_worker(
     except (TimeoutError, asyncio.CancelledError) as exc:
         cancelled = cancelled or isinstance(exc, asyncio.CancelledError)
         if proc.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
+            stop_process_tree(proc.pid)
         while True:
             try:
                 await asyncio.shield(collected)
@@ -77,4 +80,5 @@ async def run_solver_worker(
             raise asyncio.CancelledError from None
         return None
     assert proc.returncode is not None
+    release_process_tree(proc.pid)
     return proc.returncode, raw, errors
