@@ -32,7 +32,15 @@ from articraft import api
 from articraft.agent import events
 from articraft.agent.record import Record
 from articraft.compiler.result import ArtifactFormat
-from articraft.gui_components import STYLE, ComboBox, Transcript, icon, icon_button, label
+from articraft.gui_components import (
+    STYLE,
+    ComboBox,
+    Transcript,
+    VerdictPanel,
+    icon,
+    icon_button,
+    label,
+)
 from articraft.gui_runtime import (
     GenerationRequest,
     GenerationWorker,
@@ -43,6 +51,7 @@ from articraft.gui_runtime import (
     viewer_command,
 )
 from articraft.settings import Settings
+from articraft.verdict import RunVerdict, read_verdict
 
 _PROVIDER_LABELS = {
     "openai": "OpenAI",
@@ -159,6 +168,9 @@ class MainWindow(QMainWindow):
         self.cost = self._metric(top, "Cost")
         self.elapsed = self._metric(top, "Elapsed")
         main.addWidget(header)
+        self.verdict_panel = VerdictPanel()
+        main.addWidget(self.verdict_panel)
+        self._verdict_cache: tuple[tuple[object, ...], RunVerdict] | None = None
 
         panes = QSplitter(Qt.Orientation.Vertical)
         panes.setChildrenCollapsible(False)
@@ -498,6 +510,15 @@ class MainWindow(QMainWindow):
         self.replay.verticalScrollBar().setValue(0)
         self._refresh()
 
+    def _verdict(self, run: Path | None, record: Record) -> RunVerdict | None:
+        """The finished run's verdict, read once per record change (refresh polls often)."""
+        if run is None or record.status not in {"success", "error"}:
+            return None
+        key = (run, record.status, record.error, record.cost, record.attempts)
+        if self._verdict_cache is None or self._verdict_cache[0] != key:
+            self._verdict_cache = (key, read_verdict(run))
+        return self._verdict_cache[1]
+
     def _selection(self) -> tuple[Path | None, Record]:
         if self._history_path is not None:
             return self._history_path, self._history_record
@@ -512,6 +533,7 @@ class MainWindow(QMainWindow):
         else:
             status = self._status
         self.status.setText(status)
+        self.verdict_panel.show_verdict(self._verdict(run, record))
         self.tokens.setText(f"{record.token_usage.get('total_tokens', 0):,}")
         self.tokens.setToolTip(
             "\n".join(f"{key}: {value:,}" for key, value in record.token_usage.items())
