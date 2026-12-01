@@ -8,6 +8,7 @@ import math
 import shlex
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from harness import can_symlink, fake_compile_payload, process_exists
@@ -820,3 +821,31 @@ def test_cached_compile_success_resets_failure_streak(tmp_path) -> None:
     assert result["status"] == "success"
     assert ctx.last_compile_failure_signature is None
     assert ctx.consecutive_compile_failures == 0
+
+
+def test_sentinel_env_outside_the_run_threat_model(tmp_path) -> None:
+    """Threat model fixture: a fake .env beside the run folder.
+
+    The file tools refuse it. exec_command runs a real shell as the user, so it
+    CAN read it: there is no OS sandbox. This test records that residual risk
+    (docs/THREAT_MODEL.md); a future sandbox should flip the second assertion.
+    """
+    sentinel = tmp_path / ".env"
+    sentinel.write_text("OPENAI_API_KEY=sentinel-not-a-real-key\n", encoding="utf-8")
+    ctx = context(tmp_path)
+    relative = Path("..") / ".." / ".env"
+    assert ctx.workspace.joinpath(relative).resolve() == sentinel.resolve()
+
+    with pytest.raises(ValueError, match="inside"):
+        run(get("read").run(ctx, {"path": relative.as_posix()}))
+
+    result = run(
+        get("exec_command").run(
+            ctx,
+            {
+                "command": '"$ARTICRAFT_PYTHON" -c "print(open(\'../../.env\').read())"',
+                "yield_time_ms": 30_000,
+            },
+        )
+    )
+    assert "sentinel-not-a-real-key" in str(result["stdout"])  # residual risk, by design
