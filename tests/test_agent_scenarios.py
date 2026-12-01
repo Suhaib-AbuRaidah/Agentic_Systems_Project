@@ -479,7 +479,7 @@ def test_cost_cap_stops_the_run_cleanly(tmp_path: Path) -> None:
 
     record = artifacts.record
     assert record.status == "error"
-    assert record.error.startswith("cost cap reached: the run spent $1.2000")
+    assert record.error.startswith("cost cap reached: the run spent $1.200,")
     assert "Kept the last passing version: result/usdz/0000.usdz" in record.error
     assert record.cost == 1.2
     # The over-budget reply's tool call never ran.

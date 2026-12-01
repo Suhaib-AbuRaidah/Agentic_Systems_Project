@@ -299,7 +299,7 @@ class Agent:
             cost_cap = self.config.max_cost_usd
             if cost_cap is not None and cost > cost_cap:
                 termination_error = (
-                    f"cost cap reached: the run spent ${cost:.4f}, over the "
+                    f"cost cap reached: the run spent ${cost:.3f}, over the "
                     f"${cost_cap:.2f} limit (ARTICRAFT_MAX_COST_USD)"
                 )
                 stopped_at_limit = True

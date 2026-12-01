@@ -26,6 +26,7 @@ from rich.text import Text
 from articraft.agent import events
 from articraft.agent.provider import context_window_tokens_for
 from articraft.agent.record import REVIEW_LABEL, Record, read_conversation
+from articraft.verdict import money
 
 EventHandler = Callable[[events.Event], None]
 LiveRun = Callable[[EventHandler], Coroutine[Any, Any, dict[str, Any]]]
@@ -498,7 +499,7 @@ def _load_output(output: Any) -> dict[str, Any]:
 
 
 def _format_cost(cost: float) -> str:
-    return f"${cost:.6f}".rstrip("0").rstrip(".")
+    return money(cost)
 
 
 def _format_tokens(tokens: int) -> str:

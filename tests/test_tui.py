@@ -288,7 +288,7 @@ def test_final_summary_success() -> None:
     assert "PASS" in out
     assert "runs/run-x" in out
     assert "3 turns" in out
-    assert "cost $0.012345" in out
+    assert "cost $0.012" in out
     assert "tokens 1.2k" in out
 
 

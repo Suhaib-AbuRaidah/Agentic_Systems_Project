@@ -71,7 +71,7 @@ def test_clean_pass_has_no_reasons_and_formats_the_facts(tmp_path: Path) -> None
     assert verdict.model == "gpt-6-luna"
     assert format_block(verdict).splitlines() == [
         "Verdict: PASS",
-        "  cost $0.128 · duration 13m 42s · compiles 5 · repair rounds 2 · model gpt-6-luna",
+        "  Cost $0.128 · Duration 13m 42s · Compile rounds 5 · Repair rounds 2 · Model gpt-6-luna",
     ]
 
 
@@ -158,5 +158,61 @@ def test_cli_prints_the_verdict_block_at_the_end(
     output = capsys.readouterr().out.splitlines()
     assert output[-2:] == [
         "Verdict: PASS",
-        "  cost $0.050 · duration unknown · compiles 2 · repair rounds unknown · model gpt-6-luna",
+        "  Cost $0.050 · Duration unknown · Compile rounds 2 · Repair rounds unknown · Model gpt-6-luna",
     ]
+
+
+def test_unknown_model_is_hidden() -> None:
+    verdict = verdict_from_record(OLD_RECORD | {"needs_review": False})
+    assert "Model" not in verdict.facts
+    assert "model" not in format_block(verdict).lower()
+
+
+def test_recheck_copy_reports_the_original_runs_facts(tmp_path: Path) -> None:
+    original = tmp_path / "copy" / "original"
+    original.mkdir(parents=True)
+    (original / "record.json").write_text(
+        json.dumps(
+            OLD_RECORD
+            | {
+                "run_id": "20261201-183339-four-bar",
+                "cost": 0.043,
+                "duration": 329.4,
+                "attempts": 3,
+                "repair_rounds": 1,
+                "token_usage": {"total_tokens": 812_345},
+            }
+        ),
+        encoding="utf-8",
+    )
+    recheck = {
+        "run_id": "recheck",
+        "status": "success",
+        "attempts": 1,
+        "cost": 0.0,
+        "needs_review": True,
+        "review_reasons": ["numeric condition not demonstrated: no solved motion to measure"],
+        "recheck_of": "original",
+    }
+    (tmp_path / "copy" / "record.json").write_text(json.dumps(recheck), encoding="utf-8")
+
+    verdict = read_verdict(tmp_path / "copy")
+
+    assert verdict.level == "review"  # the re-check's own verdict
+    assert (verdict.cost, verdict.duration, verdict.compiles, verdict.repair_rounds) == (
+        "$0.043",
+        "5m 29s",
+        "3",
+        "1",
+    )
+    assert verdict.tokens == "812,345"
+    assert verdict.note == "Re-checked offline by the full verifier"
+    assert verdict.original_run == "20261201-183339-four-bar"
+    assert format_block(verdict).endswith(
+        "Re-checked offline by the full verifier (original run: 20261201-183339-four-bar)"
+    )
+
+
+def test_costs_use_three_decimals_everywhere() -> None:
+    assert verdict_from_record({"status": "error", "cost": 0.0001}).cost == "$0.000"
+    assert verdict_from_record({"status": "error", "cost": 0.14397}).cost == "$0.144"

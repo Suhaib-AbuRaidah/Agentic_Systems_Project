@@ -9,13 +9,16 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from articraft.agent.record import REVIEW_LABEL
 
 UNKNOWN = "unknown"
+
+
+RECHECK_NOTE = "Re-checked offline by the full verifier"
 
 
 @dataclass(frozen=True)
@@ -30,31 +33,79 @@ class RunVerdict:
     compiles: str
     repair_rounds: str
     model: str
+    tokens: str = UNKNOWN
+    # Set for a re-check copy: the grey note and the original run it points back to.
+    note: str = ""
+    original_run: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["reasons"] = list(self.reasons)
+        data["facts"] = self.facts
         return data
 
+    @property
+    def facts(self) -> str:
+        """Cost, duration, rounds and (when known) model, on one line."""
+        parts = [
+            f"Cost {self.cost}",
+            f"Duration {self.duration}",
+            f"Compile rounds {self.compiles}",
+            f"Repair rounds {self.repair_rounds}",
+        ]
+        if self.model != UNKNOWN:
+            parts.append(f"Model {self.model}")
+        return " · ".join(parts)
 
-def read_verdict(run_dir: Path) -> RunVerdict:
-    """The verdict of the run in ``run_dir``; a missing or unreadable record is unknown."""
+
+def read_record(run_dir: Path) -> dict[str, Any]:
+    """A run's raw record dict; missing or unreadable records give an empty dict."""
     try:
         record = json.loads((run_dir / "record.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        record = {}
-    if not isinstance(record, dict):
-        record = {}
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def original_run(run_dir: Path, record: Mapping[str, Any] | None = None) -> Path | None:
+    """For a re-check copy, the original agent run it points back to (if it is there)."""
+    pointer = (record if record is not None else read_record(run_dir)).get("recheck_of")
+    if not isinstance(pointer, str) or not pointer:
+        return None
+    target = (run_dir / pointer).resolve()
+    return target if (target / "record.json").is_file() else None
+
+
+def read_verdict(run_dir: Path) -> RunVerdict:
+    """The verdict of the run in ``run_dir``; a missing or unreadable record is unknown.
+
+    A re-check copy keeps its own verdict but reports the original run's cost,
+    duration, rounds and model, with a note pointing back to that run.
+    """
+    record = read_record(run_dir)
     last_failure = None
     if record.get("status") == "error":
         last_failure = last_compile_failure(run_dir / "conversation.jsonl")
-    return verdict_from_record(record, last_failure=last_failure)
+    original = original_run(run_dir, record)
+    facts = read_record(original) if original is not None else None
+    verdict = verdict_from_record(record, facts=facts, last_failure=last_failure)
+    if record.get("recheck_of"):
+        name = str((facts or {}).get("run_id") or record["recheck_of"])
+        verdict = replace(verdict, note=RECHECK_NOTE, original_run=name)
+    return verdict
 
 
 def verdict_from_record(
-    record: Mapping[str, Any], *, last_failure: str | None = None
+    record: Mapping[str, Any],
+    *,
+    facts: Mapping[str, Any] | None = None,
+    last_failure: str | None = None,
 ) -> RunVerdict:
-    """Build the verdict from a raw record dict (not ``Record``, which fills defaults)."""
+    """Build the verdict from a raw record dict (not ``Record``, which fills defaults).
+
+    ``facts`` supplies cost, duration, rounds, model and tokens when they come
+    from another record (the original run of a re-check copy).
+    """
     status = record.get("status")
     review = record.get("review_reasons")
     needs_review = record.get("needs_review")
@@ -75,15 +126,19 @@ def verdict_from_record(
     else:
         label, level = (str(status).upper() if status else "UNKNOWN"), "unknown"
         reasons = [] if status else ["No verdict was recorded for this run."]
+    source = facts if facts is not None else record
+    usage = source.get("token_usage")
+    total = usage.get("total_tokens") if isinstance(usage, Mapping) else None
     return RunVerdict(
         label=label,
         level=level,
         reasons=tuple(reason for reason in reasons if reason),
-        cost=_money(record.get("cost")),
-        duration=_duration(record.get("duration")),
-        compiles=_count(record.get("attempts")),
-        repair_rounds=_count(record.get("repair_rounds")),
-        model=str(record.get("model") or UNKNOWN),
+        cost=money(source.get("cost")),
+        duration=_duration(source.get("duration")),
+        compiles=_count(source.get("attempts")),
+        repair_rounds=_count(source.get("repair_rounds")),
+        model=str(source.get("model") or UNKNOWN),
+        tokens=f"{total:,}" if isinstance(total, int) else UNKNOWN,
     )
 
 
@@ -201,11 +256,17 @@ def format_block(verdict: RunVerdict) -> str:
     """The short verdict block printed at the end of a CLI run."""
     lines = [f"Verdict: {verdict.label}"]
     lines += [f"  - {reason}" for reason in verdict.reasons]
-    lines.append(
-        f"  cost {verdict.cost} · duration {verdict.duration} · compiles {verdict.compiles} · "
-        f"repair rounds {verdict.repair_rounds} · model {verdict.model}"
-    )
+    lines.append(f"  {verdict.facts}")
+    if verdict.note:
+        lines.append(f"  {verdict.note} (original run: {verdict.original_run})")
     return "\n".join(lines)
+
+
+def money(value: object) -> str:
+    """A cost in dollars to 3 decimals, the one format used everywhere (e.g. $0.144)."""
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return UNKNOWN
+    return f"${value:.3f}"
 
 
 def _json(value: object) -> dict[str, Any] | None:
@@ -218,12 +279,6 @@ def _json(value: object) -> dict[str, Any] | None:
 
 def _poses(count: int) -> str:
     return "1 pose" if count == 1 else f"{count} poses"
-
-
-def _money(value: object) -> str:
-    if not isinstance(value, int | float) or isinstance(value, bool):
-        return UNKNOWN
-    return f"${value:.4f}" if value < 0.01 else f"${value:.3f}"
 
 
 def _duration(value: object) -> str:
