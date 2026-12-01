@@ -1,0 +1,718 @@
+{
+  "schema_version": 2,
+  "name": "planar_crank_rocker",
+  "units": "meters",
+  "meters_per_unit": 1.0,
+  "up_axis": "Z",
+  "scene": {
+    "gravity_direction": [
+      0.0,
+      0.0,
+      -1.0
+    ],
+    "gravity_magnitude": 9.81
+  },
+  "rigid_bodies": [
+    {
+      "name": "ground",
+      "mass": {
+        "kilograms": 0.062829,
+        "materials": [
+          "steel"
+        ],
+        "density": null,
+        "center_of_mass": [
+          0.05165,
+          -0.0,
+          0.00073
+        ],
+        "diagonal_inertia": [
+          1.71e-06,
+          8.2739e-05,
+          8.2802e-05
+        ]
+      },
+      "body_state": {
+        "enabled": true,
+        "kinematic": false,
+        "linear_velocity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "angular_velocity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "starts_asleep": false
+      },
+      "shapes": [
+        {
+          "name": "ground_bar",
+          "geometry_type": "Part",
+          "color": [
+            0.72,
+            0.73,
+            0.76,
+            1.0
+          ],
+          "material": {
+            "name": "steel",
+            "library": true,
+            "density": 7850.0,
+            "friction": [
+              0.42,
+              0.36
+            ],
+            "restitution": 0.55,
+            "base_color": [
+              0.72,
+              0.73,
+              0.76,
+              1.0
+            ],
+            "metallic": 1.0,
+            "roughness": 0.35,
+            "opacity": 1.0,
+            "emissive": null
+          },
+          "coating": null
+        },
+        {
+          "name": "ground_pivot_pin_1",
+          "geometry_type": "Part",
+          "color": [
+            0.72,
+            0.73,
+            0.76,
+            1.0
+          ],
+          "material": {
+            "name": "steel",
+            "library": true,
+            "density": 7850.0,
+            "friction": [
+              0.42,
+              0.36
+            ],
+            "restitution": 0.55,
+            "base_color": [
+              0.72,
+              0.73,
+              0.76,
+              1.0
+            ],
+            "metallic": 1.0,
+            "roughness": 0.35,
+            "opacity": 1.0,
+            "emissive": null
+          },
+          "coating": null
+        },
+        {
+          "name": "ground_pivot_pin_2",
+          "geometry_type": "Part",
+          "color": [
+            0.72,
+            0.73,
+            0.76,
+            1.0
+          ],
+          "material": {
+            "name": "steel",
+            "library": true,
+            "density": 7850.0,
+            "friction": [
+              0.42,
+              0.36
+            ],
+            "restitution": 0.55,
+            "base_color": [
+              0.72,
+              0.73,
+              0.76,
+              1.0
+            ],
+            "metallic": 1.0,
+            "roughness": 0.35,
+            "opacity": 1.0,
+            "emissive": null
+          },
+          "coating": null
+        }
+      ]
+    },
+    {
+      "name": "crank",
+      "mass": {
+        "kilograms": 0.009337,
+        "materials": [
+          "aluminum",
+          "steel"
+        ],
+        "density": null,
+        "center_of_mass": [
+          0.017547,
+          -0.0,
+          0.000916
+        ],
+        "diagonal_inertia": [
+          2.15e-07,
+          1.877e-06,
+          1.976e-06
+        ]
+      },
+      "body_state": {
+        "enabled": true,
+        "kinematic": false,
+        "linear_velocity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "angular_velocity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "starts_asleep": false
+      },
+      "shapes": [
+        {
+          "name": "crank_arm",
+          "geometry_type": "Part",
+          "color": [
+            0.85,
+            0.86,
+            0.88,
+            1.0
+          ],
+          "material": {
+            "name": "aluminum",
+            "library": true,
+            "density": 2700.0,
+            "friction": [
+              0.45,
+              0.38
+            ],
+            "restitution": 0.4,
+            "base_color": [
+              0.85,
+              0.86,
+              0.88,
+              1.0
+            ],
+            "metallic": 1.0,
+            "roughness": 0.28,
+            "opacity": 1.0,
+            "emissive": null
+          },
+          "coating": null
+        },
+        {
+          "name": "coupler_pivot_pin",
+          "geometry_type": "Part",
+          "color": [
+            0.72,
+            0.73,
+            0.76,
+            1.0
+          ],
+          "material": {
+            "name": "steel",
+            "library": true,
+            "density": 7850.0,
+            "friction": [
+              0.42,
+              0.36
+            ],
+            "restitution": 0.55,
+            "base_color": [
+              0.72,
+              0.73,
+              0.76,
+              1.0
+            ],
+            "metallic": 1.0,
+            "roughness": 0.35,
+            "opacity": 1.0,
+            "emissive": null
+          },
+          "coating": null
+        }
+      ]
+    },
+    {
+      "name": "coupler",
+      "mass": {
+        "kilograms": 0.017437,
+        "materials": [
+          "aluminum",
+          "steel"
+        ],
+        "density": null,
+        "center_of_mass": [
+          0.049092,
+          -0.0,
+          0.00049
+        ],
+        "diagonal_inertia": [
+          3.03e-07,
+          1.9669e-05,
+          1.9815e-05
+        ]
+      },
+      "body_state": {
+        "enabled": true,
+        "kinematic": false,
+        "linear_velocity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "angular_velocity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "starts_asleep": false
+      },
+      "shapes": [
+        {
+          "name": "coupler_link",
+          "geometry_type": "Part",
+          "color": [
+            0.85,
+            0.86,
+            0.88,
+            1.0
+          ],
+          "material": {
+            "name": "aluminum",
+            "library": true,
+            "density": 2700.0,
+            "friction": [
+              0.45,
+              0.38
+            ],
+            "restitution": 0.4,
+            "base_color": [
+              0.85,
+              0.86,
+              0.88,
+              1.0
+            ],
+            "metallic": 1.0,
+            "roughness": 0.28,
+            "opacity": 1.0,
+            "emissive": null
+          },
+          "coating": null
+        },
+        {
+          "name": "rocker_pivot_pin",
+          "geometry_type": "Part",
+          "color": [
+            0.72,
+            0.73,
+            0.76,
+            1.0
+          ],
+          "material": {
+            "name": "steel",
+            "library": true,
+            "density": 7850.0,
+            "friction": [
+              0.42,
+              0.36
+            ],
+            "restitution": 0.55,
+            "base_color": [
+              0.72,
+              0.73,
+              0.76,
+              1.0
+            ],
+            "metallic": 1.0,
+            "roughness": 0.35,
+            "opacity": 1.0,
+            "emissive": null
+          },
+          "coating": null
+        }
+      ]
+    },
+    {
+      "name": "rocker",
+      "mass": {
+        "kilograms": 0.013152,
+        "materials": [
+          "aluminum"
+        ],
+        "density": null,
+        "center_of_mass": [
+          0.035,
+          -0.0,
+          0.0
+        ],
+        "diagonal_inertia": [
+          2.25e-07,
+          9.188e-06,
+          9.358e-06
+        ]
+      },
+      "body_state": {
+        "enabled": true,
+        "kinematic": false,
+        "linear_velocity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "angular_velocity": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "starts_asleep": false
+      },
+      "shapes": [
+        {
+          "name": "rocker_arm",
+          "geometry_type": "Part",
+          "color": [
+            0.85,
+            0.86,
+            0.88,
+            1.0
+          ],
+          "material": {
+            "name": "aluminum",
+            "library": true,
+            "density": 2700.0,
+            "friction": [
+              0.45,
+              0.38
+            ],
+            "restitution": 0.4,
+            "base_color": [
+              0.85,
+              0.86,
+              0.88,
+              1.0
+            ],
+            "metallic": 1.0,
+            "roughness": 0.28,
+            "opacity": 1.0,
+            "emissive": null
+          },
+          "coating": null
+        }
+      ]
+    }
+  ],
+  "joints": [
+    {
+      "name": "ground_crank",
+      "type": "revolute",
+      "body0": "ground",
+      "body1": "crank",
+      "frame0": {
+        "xyz": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "frame1": {
+        "xyz": [
+          0.0,
+          0.0,
+          -0.007
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "dofs": [
+        {
+          "axis": "rotZ",
+          "limits": [
+            0.0,
+            6.283185307179586
+          ]
+        }
+      ],
+      "articulation": "main",
+      "exclude_from_articulation": false
+    },
+    {
+      "name": "crank_coupler",
+      "type": "revolute",
+      "body0": "crank",
+      "body1": "coupler",
+      "frame0": {
+        "xyz": [
+          0.03,
+          0.0,
+          -0.007
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.8725738534323368
+        ]
+      },
+      "frame1": {
+        "xyz": [
+          0.0,
+          0.0,
+          -0.015
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "dofs": [
+        {
+          "axis": "rotZ",
+          "limits": [
+            -3.141592653589793,
+            3.141592653589793
+          ]
+        }
+      ],
+      "articulation": "main",
+      "exclude_from_articulation": false
+    },
+    {
+      "name": "coupler_rocker",
+      "type": "revolute",
+      "body0": "coupler",
+      "body1": "rocker",
+      "frame0": {
+        "xyz": [
+          0.09,
+          0.0,
+          -0.015
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.8725738534323366
+        ]
+      },
+      "frame1": {
+        "xyz": [
+          0.07,
+          0.0,
+          -0.023
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "dofs": [
+        {
+          "axis": "rotZ",
+          "limits": [
+            0.0,
+            1.02
+          ]
+        }
+      ],
+      "articulation": "main",
+      "exclude_from_articulation": false
+    },
+    {
+      "name": "ground_rocker",
+      "type": "revolute",
+      "body0": "ground",
+      "body1": "rocker",
+      "frame0": {
+        "xyz": [
+          0.1,
+          0.0,
+          0.0
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          1.7451477068646735
+        ]
+      },
+      "frame1": {
+        "xyz": [
+          0.0,
+          0.0,
+          -0.023
+        ],
+        "rpy": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "dofs": [
+        {
+          "axis": "rotZ",
+          "limits": [
+            -3.141592653589793,
+            3.141592653589793
+          ]
+        }
+      ],
+      "articulation": null,
+      "exclude_from_articulation": true
+    }
+  ],
+  "articulations": [
+    {
+      "name": "main",
+      "root": {
+        "type": "rigid_body",
+        "name": "ground"
+      },
+      "joints": [
+        "ground_crank",
+        "crank_coupler",
+        "coupler_rocker"
+      ],
+      "rigid_bodies": [
+        "coupler",
+        "crank",
+        "ground",
+        "rocker"
+      ]
+    }
+  ],
+  "reference_state": {
+    "body_poses": {
+      "ground": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "crank": [
+        [
+          1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.007
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "coupler": [
+        [
+          0.6428571428571428,
+          -0.765986092483115,
+          0.0,
+          0.03
+        ],
+        [
+          0.765986092483115,
+          0.6428571428571428,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.015
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "rocker": [
+        [
+          -0.17346938775510223,
+          -0.9848392617640048,
+          0.0,
+          0.10000000000000002
+        ],
+        [
+          0.9848392617640048,
+          -0.17346938775510226,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.023
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ]
+    },
+    "dof_positions": {
+      "ground_crank.rotZ": 0.0,
+      "crank_coupler.rotZ": -6.83502974363327e-18,
+      "coupler_rocker.rotZ": -2.1039750824896183e-19,
+      "ground_rocker.rotZ": 5.105245133286159e-17
+    }
+  },
+  "files": {
+    "usdz": "usdz/0001.usdz"
+  }
+}

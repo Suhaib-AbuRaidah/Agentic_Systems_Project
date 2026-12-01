@@ -1,0 +1,21 @@
+{
+  "run_id": "fourbar_swing-baseline",
+  "status": "success",
+  "attempts": 1,
+  "error": "",
+  "result": "result/usdz/0000.usdz",
+  "cost": 0.0,
+  "token_usage": {},
+  "duration": 0.0,
+  "repair_rounds": 0,
+  "needs_review": true,
+  "review_reasons": [
+    "generated code allowed an isolated part: crank",
+    "generated code allowed an isolated part: coupler",
+    "generated code allowed an isolated part: rocker",
+    "USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps",
+    "numeric condition not demonstrated: no solved motion to measure"
+  ],
+  "model": "",
+  "recheck_of": "original"
+}

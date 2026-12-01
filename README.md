@@ -50,6 +50,23 @@ view it: uv run articraft view runs/example-hinged_box
 ```
 The box compiles and exports, so it passes. It is flagged for review because a plain USDZ build has no solver or Chrono check behind its motion. That is the rule doing its job. Running the command again fails because the run folder exists; delete `runs/example-hinged_box` first.
 
+### Look at three recorded runs (no key, no cost)
+
+The repo includes three finished runs in [docs/demo_runs/](docs/demo_runs), one per verdict:
+
+```shell
+uv run articraft view docs/demo_runs/pass_smoke_fourbar               # PASS
+uv run articraft view docs/demo_runs/review_fourbar_baseline_recheck  # PASS – needs review
+uv run articraft view docs/demo_runs/fail_slidercrank_full            # FAIL
+uv run --extra gui articraft gui --output-dir docs/demo_runs          # all three in the desktop app
+```
+
+| Run | What it is |
+|---|---|
+| `pass_smoke_fourbar` | The [smoke run](docs/traces/SMOKE_RUN.md): passes after 5 compiles and 2 repair rounds |
+| `review_fourbar_baseline_recheck` | A BASELINE run re-checked offline by the full verifier; cost, time and conversation come from the original run in its `original/` folder |
+| `fail_slidercrank_full` | A FULL run stopped by the repair cap after 4 failed builds in a row |
+
 ### 3. One live run (paid; uses your key)
 
 ```shell
@@ -96,6 +113,10 @@ The extra Windows skips are symlink tests that need Developer Mode, plus one Git
 | **PASS** | The verifier passed and found nothing a person must check. |
 | **PASS – needs review** | It passed, but `review_reasons` lists something to look at: an overlap or separation diagnostic, an `allow_overlap` / `allow_isolated_part` declared by the generated code, a skipped sweep with no solved motion checked, or USDZ output with no solver or Chrono check. |
 | **FAIL** | No verified artifact: the verifier failed, or the run hit the repair cap (default 3 failed compiles in a row), the cost cap, or the turn limit. The message names the last passing file, if any. |
+
+The GUI, the viewer and the end of every CLI run show the same verdict panel: the badge, one plain-English line per reason, and the run's cost, duration, compile rounds and repair rounds.
+
+<p align="center"><img alt="Verdict panel in the viewer for a run that needs review" src="docs/figures/verdict_viewer_review.png" width="85%"></p>
 
 ### 7. Documentation
 
