@@ -74,8 +74,8 @@ This makes no API calls. The live test (`-m live`) is the only paid test, and it
 
 | Platform | Expected result |
 |---|---|
-| Windows 11 (our laptop) | 786 passed, 28 skipped |
-| Linux (CI job mirrored in WSL Ubuntu) | 789 passed, 25 skipped |
+| Windows 11 (our laptop) | 792 passed, 28 skipped |
+| Linux (CI job mirrored in WSL Ubuntu) | 795 passed, 25 skipped |
 
 The extra Windows skips are symlink tests that need Developer Mode, plus one Git Bash pid check. FreeCAD/Chrono tests skip on both without the native runtime.
 
