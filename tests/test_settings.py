@@ -63,3 +63,23 @@ def test_openrouter_context_window_accepts_zero_and_the_minimum() -> None:
 def test_openrouter_summary_output_limit_must_be_positive(limit: int) -> None:
     with pytest.raises(ValidationError, match="greater than or equal to 1"):
         Settings(openrouter_summary_max_output_tokens=limit)  # pyright: ignore[reportCallIssue]
+
+
+def test_repair_and_cost_caps_default_and_read_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ARTICRAFT_MAX_REPAIR_ROUNDS", raising=False)
+    monkeypatch.delenv("ARTICRAFT_MAX_COST_USD", raising=False)
+    defaults = Settings()  # pyright: ignore[reportCallIssue]
+    assert defaults.max_repair_rounds == 3
+    assert defaults.max_cost_usd is None
+
+    monkeypatch.setenv("ARTICRAFT_MAX_REPAIR_ROUNDS", "5")
+    monkeypatch.setenv("ARTICRAFT_MAX_COST_USD", "1.50")
+    configured = Settings()  # pyright: ignore[reportCallIssue]
+    assert configured.max_repair_rounds == 5
+    assert configured.max_cost_usd == 1.5
+
+    monkeypatch.setenv("ARTICRAFT_MAX_COST_USD", "0")
+    with pytest.raises(ValidationError):
+        Settings()  # pyright: ignore[reportCallIssue]

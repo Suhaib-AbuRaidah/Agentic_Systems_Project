@@ -62,7 +62,7 @@ Input JSON outline:
     "options": {"max_iter":700, "regularization":1e-6,
                 "smoothness":1e-6, "verify_substeps":2,
                 "closure_tolerance":0.001, "driver_tolerance":0.001,
-                "trajectory_tolerance":1.0}
+                "trajectory_tolerance":0.001}
   }
 
 `free` flags: ["x","y","theta"], [] (lock), or omitted (automatic choice).
@@ -1173,7 +1173,7 @@ class PlanarModel:
             <= float(self.options.get("angular_driver_tolerance", 0.001))
         )
         target_ok = validation["target_position_max_length_units"] <= float(
-            self.options.get("trajectory_tolerance", 1.0)
+            self.options.get("trajectory_tolerance", 0.001)
         ) and validation["target_orientation_max_radians"] <= float(
             self.options.get("orientation_tolerance", 0.05)
         )

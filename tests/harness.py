@@ -303,7 +303,8 @@ _SERVER_SCRIPT = Path(__file__).resolve().parent / "_compile_server.py"
 # A fresh worker announces readiness (its first stdout line) once its imports
 # are done. The allowance bounds that handshake, so the per-compile timeout
 # can always bound the compile itself, spawn or no spawn.
-_WORKER_STARTUP_ALLOWANCE = 30.0
+# Windows imports the CAD stack far more slowly on a cold start.
+_WORKER_STARTUP_ALLOWANCE = 30.0 if sys.platform != "win32" else 90.0
 
 
 class CompileServerError(RuntimeError):
@@ -601,6 +602,7 @@ def run_scenario(
     max_turns: int = 10,
     assert_exhausted: bool = True,
     on_event: Callable[[events.Event], None] | None = None,
+    **agent_options: Any,
 ) -> RunArtifacts:
     """Run the full agent loop and return its artifacts.
 
@@ -611,7 +613,8 @@ def run_scenario(
     finite harness models must be consumed exactly; pass
     ``assert_exhausted=False`` for open-ended or live runs. Every event also
     flows to ``on_event`` when given (the artifacts recorder always sees it
-    too).
+    too). Other keyword arguments go to ``Agent`` (for example the repair and
+    cost caps).
     """
     if model is None:
         if script is None:
@@ -630,7 +633,7 @@ def run_scenario(
         if on_event is not None:
             on_event(event)
 
-    agent = Agent(model, env, max_turns=max_turns, on_event=callback)
+    agent = Agent(model, env, max_turns=max_turns, on_event=callback, **agent_options)
     result = run(agent.run(prompt, run_id=run_id))
     if assert_exhausted:
         check = getattr(model, "assert_exhausted", None)

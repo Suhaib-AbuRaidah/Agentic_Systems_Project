@@ -23,6 +23,7 @@ _AGENT_FACING_KEYS = frozenset(
         "compile_stats",
         "test_report",
         "compile_report",
+        "review_reasons",
     }
 )
 
