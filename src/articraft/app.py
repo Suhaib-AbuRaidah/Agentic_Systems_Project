@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,7 +15,6 @@ from articraft.compiler.result import ArtifactFormat
 from articraft.compiler.worker import texture_run
 from articraft.settings import DEFAULT_OUTPUT_DIR, Settings, get_settings
 from articraft.tui import print_settings_error, replay_run, run_live
-from articraft.verdict import format_block, read_verdict, verdict_from_record
 from articraft.viewer import load_viewer_run, serve_viewer
 
 cli = typer.Typer(help="Generate articulated objects with articraft.", add_completion=False)
@@ -99,9 +97,6 @@ def generate(
             _apply_textures(result)
         if not use_tui:
             _print_result(result)
-        else:
-            typer.echo()
-            typer.echo(_verdict_block(result))
     except (OSError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
@@ -409,31 +404,12 @@ def _print_result(result: dict[str, object]) -> None:
         typer.echo(str(result["message"]))
     if result.get("error"):
         typer.echo(f"error: {result['error']}", err=True)
-    typer.echo()
-    typer.echo(_verdict_block(result))
     if result.get("status") != "success":
         raise typer.Exit(1)
 
 
-def _verdict_block(result: Mapping[str, object]) -> str:
-    """The verdict block, read from the run's record when the folder is there."""
-    run_dir = Path(str(result.get("run") or ""))
-    if str(result.get("run") or "") and (run_dir / "record.json").is_file():
-        return format_block(read_verdict(run_dir))
-    return format_block(verdict_from_record(result))
-
-
 def main() -> None:
-    _tolerate_narrow_encodings()
     cli(args=_app_args(sys.argv[1:]), prog_name="articraft")
-
-
-def _tolerate_narrow_encodings() -> None:
-    """Replace characters a Windows code page cannot print instead of crashing."""
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if callable(reconfigure):
-            reconfigure(errors="replace")
 
 
 def _app_args(argv: list[str]) -> list[str]:

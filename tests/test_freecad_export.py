@@ -27,6 +27,13 @@ def _assembly() -> RigidBodyAssembly:
         name="authored mesh",
     )
     wheel.add(Cylinder(0.01, 0.005), name="wheel")
+    # FreeCAD's text BREP save loses this valid Boolean solid on reopen.
+    link = Box(0.27, 0.018, 0.01)
+    for x in (-0.135, 0.135):
+        link += Pos(x, 0, 0) * Cylinder(0.016, 0.01)
+    for x in (-0.135, 0.135):
+        link -= Pos(x, 0, 0) * Cylinder(0.0068, 0.024)
+    wheel.add(link, name="bored link")
     mount = model.joint(
         "mount", WORLD.at(JointFrame((0.1, 0.2, 0.3), (0, 0, math.pi / 2))), ground.at()
     )
@@ -121,6 +128,9 @@ close(solid.CenterOfMass.x, 40)
 close(solid.CenterOfMass.y, 5)
 close(cam.Shape.Volume, math.pi * 15**2 * 6)
 assert 'Cylinder' in {type(face.Surface).__name__ for face in cam.Shape.Faces}
+link = next(obj for obj in bodies['wheel'].Group if obj.Label == 'bored link').Shape
+assert not link.isNull() and link.isValid()
+assert len(link.Faces) == 8 and link.tessellate(0.5)[1]
 mesh = next(obj for obj in bodies['rack'].Group if obj.Label == 'authored mesh')
 assert mesh.TypeId == 'Mesh::Feature' and mesh.GeometryKind == 'Mesh' and mesh.Mesh.CountFacets == 1
 assert {tuple(v) for v in mesh.Mesh.Topology[0]} == {(2, 3, 0), (12, 3, 0), (2, 13, 0)}

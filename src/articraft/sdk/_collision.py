@@ -190,36 +190,6 @@ class MeshCollisionKernel:
             collided=False,
         )
 
-    def touching_overlap(
-        self,
-        part_a: str,
-        part_b: str,
-        pose: Pose,
-        *,
-        shape_a: str | None = None,
-        shape_b: str | None = None,
-        thickness: float,
-    ) -> float | None:
-        """The largest overlap volume when every colliding shape pair only touches, else None.
-
-        A pair only touches when the solid it shares is at most ``thickness`` thick
-        on average: volume <= thickness * contact area, the contact area being half
-        that solid's surface. Open meshes have no measurable shared solid, so they
-        never count as touching.
-        """
-        largest = 0.0
-        for entry_a, entry_b in self._entry_pairs(part_a, part_b, shape_a, shape_b, pose):
-            if not _collide_entries(entry_a, entry_b, max_contacts=1).collided:
-                continue
-            solid = _overlap_solid(entry_a.world_mesh, entry_b.world_mesh)
-            if solid is None:
-                return None
-            volume, surface = solid
-            if volume > thickness * surface / 2.0:
-                return None
-            largest = max(largest, volume)
-        return largest
-
     def distance_between(
         self,
         part_a: str,
@@ -608,15 +578,6 @@ def _mesh_intersection_volume(
     mesh_a: trimesh.Trimesh,
     mesh_b: trimesh.Trimesh,
 ) -> float | None:
-    solid = _overlap_solid(mesh_a, mesh_b)
-    return None if solid is None else solid[0]
-
-
-def _overlap_solid(
-    mesh_a: trimesh.Trimesh,
-    mesh_b: trimesh.Trimesh,
-) -> tuple[float, float] | None:
-    """Volume and surface area of the solid two watertight meshes share, or None."""
     if not mesh_a.is_watertight or not mesh_b.is_watertight:
         return None
     try:
@@ -639,8 +600,8 @@ def _overlap_solid(
             return None
         intersection = manifold_a ^ manifold_b
         if intersection.status() != manifold3d.Error.NoError or intersection.is_empty():
-            return (0.0, 0.0)
-        return (abs(float(intersection.volume())), float(intersection.surface_area()))
+            return 0.0
+        return abs(float(intersection.volume()))
     except Exception:
         return None
 

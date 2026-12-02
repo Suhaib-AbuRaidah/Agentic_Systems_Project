@@ -180,10 +180,8 @@ def test_generate_routes_inputs_and_returns_typed_paths(monkeypatch, tmp_path: P
         "timeout_seconds": captured["settings"].compile_timeout_seconds,
         "physics_enabled": False,
         "artifact_format": "fcstd",
-        "baseline": False,
     }
     assert captured["agent_kwargs"]["max_turns"] == 100
-    assert captured["agent_kwargs"]["baseline"] is False
     assert captured["agent_kwargs"]["on_event"] == seen.append
     assert captured["prompt"] == "a fan"
     assert captured["image_path"] == image

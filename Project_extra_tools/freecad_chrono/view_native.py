@@ -32,7 +32,13 @@ def extract(source: Path, assets: Path) -> None:
                 for feature in body.Group:
                     kind = getattr(feature, "GeometryKind", None)
                     if kind == "BREP":
-                        vertices, faces = feature.Shape.tessellate(0.5)
+                        shape = feature.Shape
+                        if shape.isNull():
+                            raise ValueError(
+                                f"FCStd body {body.ArticraftName!r} has an empty shape for "
+                                f"{feature.Label!r}. Regenerate the FCStd from its source assembly."
+                            )
+                        vertices, faces = shape.tessellate(0.5)
                     elif kind == "Mesh":
                         vertices, faces = feature.Mesh.Topology
                     else:

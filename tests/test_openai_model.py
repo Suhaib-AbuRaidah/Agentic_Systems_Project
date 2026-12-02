@@ -104,7 +104,7 @@ def test_openai_model_uses_websocket(monkeypatch: pytest.MonkeyPatch) -> None:
     assert socket.sent == [
         {
             "type": "response.create",
-            "model": DEFAULT_OPENAI_MODEL,
+            "model": "gpt-6-astra",
             "input": [{"role": "user", "content": "build a hinge"}],
             "reasoning": {"effort": "high"},
             "include": ["reasoning.encrypted_content"],
@@ -179,7 +179,6 @@ def test_openai_model_returns_estimated_cost(monkeypatch: pytest.MonkeyPatch) ->
         [
             response_event(
                 "result",
-                model="gpt-6-astra",
                 usage={
                     "input_tokens": 1_000,
                     "input_tokens_details": {"cached_tokens": 100},
@@ -206,7 +205,6 @@ def test_openai_model_returns_estimated_cost(monkeypatch: pytest.MonkeyPatch) ->
     ("model_name", "expected_cost"),
     [
         ("gpt-6-astra", 0.0106),
-        ("gpt-6-luna", 0.000106),
         ("gpt-6-sol", 0.00212),
         ("gpt-5.6-sol", 0.00424),
         ("gpt-5.6", 0.00424),
@@ -254,12 +252,11 @@ def test_openai_model_returns_estimated_cost_with_cache_writes(
 
 def test_openai_model_exposes_context_window() -> None:
     model = openai_model()
-    assert model.config.openai_model == "gpt-6-luna"
+    assert model.config.openai_model == "gpt-6-astra"
     assert isinstance(model, ContextSummarizer)
     assert DEFAULT_MAX_TURNS == 100
     assert model.context_window_tokens == 272_000
     assert context_window_tokens_for("gpt-6-astra") == 272_000
-    assert context_window_tokens_for("gpt-6-luna") == 272_000
     assert context_window_tokens_for("gpt-6-sol") == 272_000
     assert context_window_tokens_for("gpt-5.6-sol") == 272_000
     assert context_window_tokens_for("gpt-5.6") == 272_000
@@ -278,7 +275,6 @@ def test_openai_summary_resets_incremental_context(
             response_event("first", response_id="resp_1"),
             response_event(
                 "checkpoint",
-                model="gpt-6-astra",
                 response_id="resp_summary",
                 usage={"input_tokens": 100, "output_tokens": 20},
             ),

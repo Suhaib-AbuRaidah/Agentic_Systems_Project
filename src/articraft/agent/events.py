@@ -64,8 +64,6 @@ class RunFinished:
     duration: float | None = None
     cost: float = 0.0
     token_usage: dict[str, int] = field(default_factory=dict)
-    needs_review: bool = False
-    review_reasons: list[str] = field(default_factory=list)
 
 
 Event = (

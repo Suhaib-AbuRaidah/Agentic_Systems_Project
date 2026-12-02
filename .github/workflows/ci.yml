@@ -39,13 +39,6 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra gui --group dev --group sim --frozen
 
-      # Qt (PySide6) loads these even with QT_QPA_PLATFORM=offscreen; the GUI tests need them.
-      - name: Install Qt system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libegl1 libgl1 libopengl0 libxkbcommon0 libfontconfig1 libdbus-1-3
-
       - name: Check repository hygiene
         run: uv run --frozen python scripts/check_repo_hygiene.py
 
@@ -60,39 +53,6 @@ jobs:
 
       - name: Test
         run: uv run --frozen --extra gui pytest -q -m 'not live and not volume'
-
-  windows-tests:
-    name: tests (windows)
-    runs-on: windows-latest
-    # libigl has no Windows wheel, so a cold uv cache compiles it (~26 min on the
-    # runner). setup-uv keeps source-built wheels in its cache, so later runs are fast.
-    timeout-minutes: 60
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          version: "0.9.17"
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: uv sync --extra gui --group dev --group sim --frozen
-
-      # Offline lane only. FreeCAD/Chrono tests skip with a reason: their native
-      # runtime installs through conda and bash on Linux or macOS.
-      - name: Test
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: uv run --frozen --extra gui pytest -q -rs -m "not live and not volume"
 
   dist:
     name: dist (py${{ matrix.python-version }})

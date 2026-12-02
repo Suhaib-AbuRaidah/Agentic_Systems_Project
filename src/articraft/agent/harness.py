@@ -22,7 +22,7 @@ from articraft.agent.images import PreparedImage, prepare_image
 from articraft.agent.protocols import ContextSummarizer, Model, Workspace
 from articraft.agent.record import Record, append_conversation
 from articraft.agent.tools import ToolContext
-from articraft.settings import DEFAULT_MAX_REPAIR_ROUNDS, DEFAULT_MAX_TURNS
+from articraft.settings import DEFAULT_MAX_TURNS
 
 PROMPT_SLUG_MAX_LENGTH = 48
 MAX_CONSECUTIVE_EMPTY_RESPONSES = 3
@@ -31,12 +31,6 @@ LOGGER = logging.getLogger(__name__)
 
 class AgentConfig(BaseModel):
     max_turns: int = DEFAULT_MAX_TURNS
-    # Consecutive failed compiles the agent may repair before the run stops.
-    max_repair_rounds: int = DEFAULT_MAX_REPAIR_ROUNDS
-    # Stop once the run has spent more than this many USD; None means no limit.
-    max_cost_usd: float | None = None
-    # Baseline mode (evaluation): no synthesis tools, no repair cap, no review flag.
-    baseline: bool = False
     output_path: Path | None = None
 
 
@@ -55,8 +49,6 @@ class Agent:
         self.messages: list[dict[str, Any]] = []
         self._on_event = on_event
         self._enabled_tool_names = set(tools.TOOLS)
-        self._last_compile_failed = False
-        self._repair_rounds = 0
 
     def _emit(self, event: events.Event) -> None:
         if self._on_event is not None:
@@ -99,8 +91,6 @@ class Agent:
             raise ValueError("The selected model does not support reference images.")
         image = prepare_image(image_path) if image_path is not None else None
         tool_schemas = tools.schemas(include_images=supports_images)
-        if self.config.baseline:
-            tool_schemas = [s for s in tool_schemas if s["name"] not in tools.SYNTHESIS_TOOLS]
         self._enabled_tool_names = {str(schema["name"]) for schema in tool_schemas}
         run_id, run_dir = _create_run(self.workspace, prompt, run_id)
         context = ToolContext(self.workspace, run_dir, run_dir / "workspace")
@@ -187,11 +177,7 @@ class Agent:
         self.messages = [
             {
                 "role": "system",
-                "content": _read_prompt(
-                    "system.md",
-                    include_images=supports_images,
-                    include_synthesis=not self.config.baseline,
-                ),
+                "content": _read_prompt("system.md", include_images=supports_images),
             },
             {
                 "role": "user",
@@ -231,9 +217,6 @@ class Agent:
         turn = 0
         hit_max_turns = False
         termination_error = ""
-        stopped_at_limit = False
-        self._last_compile_failed = False
-        self._repair_rounds = 0
         consecutive_empty_responses = 0
         for turn in range(1, self.config.max_turns + 1):
             print(f"[articraft] Turn {turn}: preparing model request", file=sys.stderr, flush=True)
@@ -296,15 +279,6 @@ class Agent:
             append_conversation(conversation_path, assistant)
             self._emit(events.AssistantMessage(turn, text, tool_calls, response_usage))
 
-            cost_cap = self.config.max_cost_usd
-            if cost_cap is not None and cost > cost_cap:
-                termination_error = (
-                    f"cost cap reached: the run spent ${cost:.3f}, over the "
-                    f"${cost_cap:.2f} limit (ARTICRAFT_MAX_COST_USD)"
-                )
-                stopped_at_limit = True
-                break
-
             if not tool_calls:
                 if text.strip():
                     consecutive_empty_responses = 0
@@ -347,37 +321,15 @@ class Agent:
 
             consecutive_empty_responses = 0
             await self._run_tool_calls(context, tool_calls, conversation_path)
-            failures = context.consecutive_compile_failures
-            if not self.config.baseline and failures > self.config.max_repair_rounds:
-                termination_error = (
-                    f"repair cap reached: {failures} compiles failed in a row; the limit is "
-                    f"{self.config.max_repair_rounds} repair rounds (ARTICRAFT_MAX_REPAIR_ROUNDS)"
-                )
-                stopped_at_limit = True
-                break
         else:
             hit_max_turns = True
 
         workspace_is_compiled = _latest_workspace_is_compiled(context)
         record = Record.load(record_path)
-        record.duration = round(time.perf_counter() - started, 3)
-        record.model = str(model_name or "")
-        record.mode = "baseline" if self.config.baseline else "full"
-        record.repair_rounds = self._repair_rounds
-        record.needs_review = False
-        record.review_reasons = []
         if termination_error:
             record.status = "error"
             record.error = termination_error
             record.result = ""
-            if stopped_at_limit:
-                # A failed run carries no result; the passing file stays on disk.
-                kept = _kept_artifact(run_dir, context.successful_compile_result)
-                record.error += (
-                    f". Kept the last passing version: {kept}"
-                    if kept
-                    else ". No version passed the verifier."
-                )
         elif hit_max_turns:
             record.status = "error"
             record.error = "agent hit max turns limit"
@@ -394,13 +346,6 @@ class Agent:
                     record.status = "success"
                     record.error = ""
                     record.result = result_path
-                    reasons = (
-                        []
-                        if self.config.baseline
-                        else _review_reasons(context.successful_compile_result)
-                    )
-                    record.needs_review = bool(reasons)
-                    record.review_reasons = reasons
                 else:
                     record.status = "error"
                     record.error = "fresh compile did not produce an artifact"
@@ -432,8 +377,6 @@ class Agent:
                 duration=round(time.perf_counter() - started, 4),
                 cost=float(data.get("cost") or 0.0),
                 token_usage=dict(data.get("token_usage") or {}),
-                needs_review=record.needs_review,
-                review_reasons=list(record.review_reasons),
             )
         )
         return data
@@ -499,10 +442,6 @@ class Agent:
                 file=sys.stderr,
                 flush=True,
             )
-            if call["name"] == "compile":
-                # A compile right after a failed one is a repair round.
-                self._repair_rounds += int(self._last_compile_failed)
-                self._last_compile_failed = outcome != "success"
             result = payload.get("result", {})
             error = payload.get("error") or result.get("error")
             if outcome == "error" and call["name"] == "compile":
@@ -769,20 +708,6 @@ def _result_path(run_dir: Path, compile_result: Mapping[str, Any] | None) -> str
         raise ValueError("compiled artifact path must stay inside the run directory") from exc
 
 
-def _review_reasons(compile_result: Mapping[str, Any] | None) -> list[str]:
-    reasons = compile_result.get("review_reasons") if compile_result else None
-    return [str(reason) for reason in reasons] if isinstance(reasons, list) else []
-
-
-def _kept_artifact(run_dir: Path, compile_result: Mapping[str, Any] | None) -> str:
-    """The last verified artifact, kept when a limit stops the run."""
-    try:
-        path = _result_path(run_dir, compile_result)
-    except ValueError:
-        return ""
-    return path if path and run_dir.joinpath(path).is_file() else ""
-
-
 def _save_cost(run_dir: Path, cost: float, token_usage: dict[str, int]) -> None:
     record = Record.load(run_dir / "record.json")
     record.cost = round(cost, 8)
@@ -809,16 +734,11 @@ def _add_token_usage(left: dict[str, int], right: dict[str, int]) -> dict[str, i
     return {key: left.get(key, 0) + right.get(key, 0) for key in keys}
 
 
-def _read_prompt(name: str, *, include_images: bool = True, include_synthesis: bool = True) -> str:
+def _read_prompt(name: str, *, include_images: bool = True) -> str:
     prompt = (package_dir / "prompts" / name).read_text(encoding="utf-8")
-    prompt = _optional_section(prompt, "synthesis_prompt", include_synthesis)
-    return _optional_section(prompt, "image_prompt", include_images)
-
-
-def _optional_section(prompt: str, tag: str, include: bool) -> str:
-    if include:
-        return prompt.replace(f"<{tag}>\n", "").replace(f"</{tag}>\n", "")
-    return re.sub(rf"<{tag}>\n.*?</{tag}>\n?", "", prompt, flags=re.DOTALL)
+    if include_images:
+        return prompt.replace("<image_prompt>\n", "").replace("</image_prompt>\n", "")
+    return re.sub(r"<image_prompt>\n.*?</image_prompt>\n?", "", prompt, flags=re.DOTALL)
 
 
 def _save_input_image(run_dir: Path, image: PreparedImage) -> str:

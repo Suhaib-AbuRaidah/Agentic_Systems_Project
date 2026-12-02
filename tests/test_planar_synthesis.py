@@ -173,9 +173,6 @@ def test_planar_tool_and_compiler_verify_saved_linkage(
             assert rejected["status"] == "error"
             assert "planar waypoint position" in str(rejected["test_report"])
         return
-    # A clean linkage on separate layers: the solved cycle was collision-checked and
-    # the solver target re-checked, so nothing needs a human look.
-    assert result["review_reasons"] == [], result["review_reasons"]
     viewer = load_viewer_run(run_dir)
     version = Path(result["usdz"]).stem
     playback = json.loads(viewer.trajectories[version].read_text())

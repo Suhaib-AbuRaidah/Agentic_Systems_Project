@@ -185,7 +185,14 @@ def main(transfer: Path, destination: Path) -> None:
     try:
         _write_objects(document, data, transfer.parent)
         document.recompute()
-        document.saveAs(str(destination))
+        # FreeCAD's text BREP round trip can drop valid Boolean solids.
+        preferences = app.ParamGet("User parameter:BaseApp/Preferences/Document")
+        previous = preferences.GetBool("SaveBinaryBrep")
+        preferences.SetBool("SaveBinaryBrep", True)
+        try:
+            document.saveAs(str(destination))
+        finally:
+            preferences.SetBool("SaveBinaryBrep", previous)
     finally:
         app.closeDocument(document.Name)
 
@@ -194,6 +201,15 @@ def main(transfer: Path, destination: Path) -> None:
         for group in ("Bodies", "Joints", "Mates", "Drives", "Articulations"):
             if len(reopened.getObject(group).Group) != len(data[group.lower()]):
                 raise ValueError(f"FreeCAD did not restore all {group.lower()}")
+        for body in reopened.Bodies.Group:
+            for feature in body.Group:
+                kind = getattr(feature, "GeometryKind", None)
+                if (
+                    kind in {"BREP", "ReferenceCurve", "ReferencePoint"} and feature.Shape.isNull()
+                ) or (kind == "Mesh" and not feature.Mesh.CountFacets):
+                    raise ValueError(
+                        f"FreeCAD did not restore geometry {feature.Label!r} on {body.ArticraftName!r}"
+                    )
     finally:
         app.closeDocument(reopened.Name)
 
