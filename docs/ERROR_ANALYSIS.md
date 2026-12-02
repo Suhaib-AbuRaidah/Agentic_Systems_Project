@@ -126,3 +126,37 @@ The [verdict regression gate](../tests/test_verdict_regression.py) shows the sam
 - So the rule allows these because it averages. A limit on local depth instead would fail them, although on paper they are exact contact.
 
 **Limits:** n = 1 run. The agent built a different design from Rerun 1, so the cost, token and time changes are not caused by the rule. Rerun 2 spent most of its time before its first compile, which came at event 131 of 153. Spend for this rerun: $0.120.
+
+## Fresh variant after fix (2026-12-02)
+
+**Task:** a new slider-crank, written into [benchmarks/variant_tasks.json](../benchmarks/variant_tasks.json) and committed (`84ad79a`) before the run: crank 30 mm, rod 100 mm, stroke 60 ± 1 mm, no collisions in the cycle. Same settings and final check as the frozen batch. It ran in FULL mode with both fixes: merged compile feedback and the joint-contact rule. Raw entry: [benchmarks/variant_results.json](../benchmarks/variant_results.json). Trace: [docs/traces/eval_variant/slidercrank_variant-full/](traces/eval_variant/slidercrank_variant-full/).
+
+**Result: FAIL**, repair cap after 4 failed compiles. 254 s, 2.10 M tokens, $0.044.
+
+| Compile | Failure | Feedback |
+|---|---|---|
+| 1 | `KeyError: 'joint_coordinates'` in `run_tests` | 456 bytes |
+| 2 | `KeyError: 'body_local_dimensions'` in `run_tests` | 464 bytes |
+| 3 | `KeyError: 'joint_coordinates'` again | 616 bytes |
+| 4 | 279 failures: guide rail in carriage shoe (241 of 241 poses), crank spindle through the rod (37 poses), and the agent's summary check over both | 95,464 bytes |
+
+**Why it failed:**
+1. **Three of four compiles were spent on Python errors, so geometry was never checked.**
+   - The agent's tests read two values from the planar solver's `result.json` at the wrong level each time. `joint_coordinates` is under `motion`; `body_local_dimensions` is at the top.
+   - Compile 1: both read at the top level. Compile 2: both moved under `mechanism`. Compile 3: both moved back to the top level, repeating compile 1's error.
+   - Between compiles 2 and 3 it printed the file's top-level keys, but not the keys under `motion`. Compile 4 finally read each value from the right place.
+   - This is the same failure type as Rerun 1's first two rounds.
+2. **The first geometry check found two real overlaps:**
+   - The ground's `near_guide_rail` runs 9 mm deep into the slider's `near_carriage_shoe` at every pose. The two parts are jointed, but this is penetration, not contact.
+   - The `fixed_crank_spindle` passes through the connecting rod. No joint connects ground and rod.
+   - The repair cap stopped the run right after this first geometry feedback.
+
+The model itself was right: prismatic slider joint and a successful planar solve. The joint-contact rule was active; it reported three jointed pairs as touching (NOTE) and did not hide either overlap.
+
+**A gap this run exposed in the feedback fix:**
+- Compile 4's feedback was 95 KB, because the merge from the first fix did not apply.
+- The merge recognises a pose index only at the end of a check name (`cycle_clear_ground_slider_017`). This agent put it in the middle (`cycle_clearance_017_ground_slider`).
+- 278 of the 279 blocks are two part pairs, so they would collapse to two entries if the merge recognised the index anywhere in the name.
+- It did not decide this run: no compaction happened, and the cap was already reached. It is a likely next fix, and it is not made here.
+
+**Conclusion:** on a fresh variant the fixes did not produce a pass. The leading cause is no longer feedback size or joint contact. It is Python API mistakes in the agent's own tests, which use up the repair rounds before geometry is checked. n = 1. Spend for this run: $0.044.

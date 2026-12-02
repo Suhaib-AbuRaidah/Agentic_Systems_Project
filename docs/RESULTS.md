@@ -81,6 +81,20 @@ Rerun 1 failed only because touching faces at a joint counted as a collision. Th
 
 The frozen results table above is unchanged. n = 1. Spend for this rerun: $0.120.
 
+## Fresh variant after fix
+
+A new slider-crank task, written into [benchmarks/variant_tasks.json](../benchmarks/variant_tasks.json) and committed before the run: crank 30 mm, rod 100 mm, stroke 60 ± 1 mm, no collisions. One FULL run with both fixes and the same settings and final check. Details: [ERROR_ANALYSIS.md](ERROR_ANALYSIS.md#fresh-variant-after-fix-2026-12-02).
+
+| slidercrank_variant, FULL | Final check | Compiles | Feedback | Compactions | Tokens | Duration | Cost |
+|---|---|---|---|---|---|---|---|
+| Fresh variant ([trace](traces/eval_variant/slidercrank_variant-full/)) | **FAIL** (repair cap) | 4 | 97 KB | 0 | 2.10 M | 254 s | $0.044 |
+
+- Compiles 1–3 failed on `KeyError`s: the agent guessed the solver's result file layout wrong in its own tests.
+- Compile 4 found two real overlaps: the guide rail 9 mm into the carriage shoe, and the crank spindle through the rod. The cap then stopped the run.
+- Compile 4's feedback was 95 KB, because the agent put the pose number in the middle of its check names, where the feedback merge does not look.
+
+n = 1. Spend for this run: $0.044.
+
 ## How to reproduce
 
 ```shell
