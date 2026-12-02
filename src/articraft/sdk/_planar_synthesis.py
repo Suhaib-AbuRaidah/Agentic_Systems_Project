@@ -5,7 +5,7 @@ AGENT TOOL DESCRIPTION
 ======================
 Name: synthesize_planar_mechanism
 Purpose: Given assembled 2-D rigid bodies, local joint frames, revolute / prismatic /
-  fixed connections, and sampled point/pose trajectories, optimize adjustable body-local
+  fixed connections, optional transmissions, and sampled trajectories, optimize body-local
   attachment coordinates and other declared design geometry. No mechanism names,
   hard-coded four-bar or slider-crank equations, or explicit loop definitions are used.
   Cycles are closed automatically by joint constraint equations.
@@ -50,6 +50,10 @@ Input JSON outline:
        {"id":"J1","type":"revolute","a":["ground","pivot"],
         "b":["link","prox"], "limits":[-3.14,3.14]}
     ],
+    "transmissions": [
+      {"id":"mesh","type":"gear","joints":["J1","J2"],
+       "pitch_radius_a":20,"pitch_radius_b":{"value":30,"bounds":[25,35]}}
+    ],
     "targets": [
       {"body":"link", "point":"tip", "positions":[[10,20], ...],
        "orientations":[0.1, ...], "position_weight":1, "orientation_weight":1}
@@ -83,6 +87,16 @@ A prismatic joint aligns the A and B frame x axes, and permits sliding along the
 A revolute joint joins frame origins and permits arbitrary relative rotation;
   its scalar coordinate is angle_B - angle_A (in radians, unwrapped).
 A fixed joint enforces coincident frames in position and orientation.
+
+An external `gear` transmission couples two revolute joints in input/output order.
+  q_b = -(pitch_radius_a / pitch_radius_b) * q_a + phase.
+  The centers are the revolute A-frame origins, separated by the sum of the radii.
+A `rack_and_pinion` transmission couples a revolute joint and a prismatic joint.
+  q_rack = side * pitch_radius * q_pinion + offset.
+  The pinion center is at pitch_line_offset + side * pitch_radius along the
+  prismatic A frame's +Y. `side` is +1 by default or -1 for a center below the line.
+  Scalar parameters are fixed numbers or {"value":initial,"bounds":[lower,upper]}.
+  Radii and their bounds must be positive. Phase and both offsets default to zero.
 
 If a driver has `values`, they must match the number of trajectory samples and
   are exact equality constraints. Optional drivers without values may specify
@@ -127,6 +141,18 @@ except ImportError:
     ca = None
 
 AXES = {"x": 0, "y": 1, "theta": 2}
+TRANSMISSION_JOINT_TYPES = {
+    "gear": ("revolute", "revolute"),
+    "rack_and_pinion": ("revolute", "prismatic"),
+}
+TRANSMISSION_RADII = {
+    "gear": ("pitch_radius_a", "pitch_radius_b"),
+    "rack_and_pinion": ("pitch_radius",),
+}
+TRANSMISSION_DEFAULTS = {
+    "gear": {"phase": 0.0},
+    "rack_and_pinion": {"offset": 0.0, "pitch_line_offset": 0.0},
+}
 
 
 class SpecificationError(ValueError):
@@ -180,17 +206,36 @@ def mean_target_scale(spec: dict) -> float:
 
 @dataclass
 class Variable:
-    kind: str  # 'frame' or 'point'
-    body: str
-    feature: str
-    axis: str
+    key: tuple[str, ...]
     initial: float
     lower: float
     upper: float
 
     @property
-    def path(self):
-        return f"bodies.{self.body}.{self.kind}s.{self.feature}.{self.axis}"
+    def path(self) -> str:
+        if self.key[0] == "transmission":
+            return ".".join(("transmissions", *self.key[1:]))
+        kind, body, feature, axis = self.key
+        return f"bodies.{body}.{kind}s.{feature}.{axis}"
+
+
+def transmission_value(value: float | dict) -> float:
+    return float(value["value"] if isinstance(value, dict) else value)
+
+
+def transmission_parameters(transmission: dict, design: dict | None = None) -> tuple[Any, Any, Any]:
+    """Return the signed ratio, coordinate intercept and required normal separation."""
+    design = {} if design is None else design
+
+    def parameter(name: str) -> Any:
+        key = ("transmission", transmission["id"], name)
+        return design.get(key, transmission_value(transmission[name]))
+
+    if transmission["type"] == "gear":
+        ra, rb = parameter("pitch_radius_a"), parameter("pitch_radius_b")
+        return -ra / rb, parameter("phase"), ra + rb
+    signed_radius = transmission["side"] * parameter("pitch_radius")
+    return signed_radius, parameter("offset"), parameter("pitch_line_offset") + signed_radius
 
 
 class PlanarModel:
@@ -205,6 +250,7 @@ class PlanarModel:
         self.options = self.spec.get("options", {})
         self.bodies: dict[str, dict] = {}
         self.joints: dict[str, dict] = {}
+        self.transmissions: dict[str, dict] = {}
         self.variables: list[Variable] = []
         self.target_records = []
         self.driver_records = []
@@ -251,6 +297,7 @@ class PlanarModel:
         if not self.joints:
             raise SpecificationError("At least one joint is required")
         self._check_graph_connected()
+        self._read_transmissions()
 
         self.target_records = copy.deepcopy(self.spec.get("targets", []))
         sample_count = None
@@ -347,10 +394,74 @@ class PlanarModel:
             hi = float(gc.get("max", float("inf")))
             if lo < 0 or hi < lo or not math.isfinite(lo):
                 raise SpecificationError("Invalid distance bounds")
-        self.length_scale = mean_target_scale(self.spec)
+        self.length_scale = max(
+            mean_target_scale(self.spec),
+            max(
+                (
+                    transmission_value(t[name])
+                    for t in self.transmissions.values()
+                    for name in TRANSMISSION_RADII[t["type"]]
+                ),
+                default=0.0,
+            ),
+        )
         self._make_variables()
         self.moving_index = {bid: i for i, bid in enumerate(self.moving)}
         self.nq = 3 * len(self.moving)
+
+    def _read_transmissions(self) -> None:
+        records = self.spec.get("transmissions", [])
+        if not isinstance(records, list):
+            raise SpecificationError("transmissions must be an array")
+        for record in records:
+            if not isinstance(record, dict):
+                raise SpecificationError("Each transmission must be an object")
+            name, kind = record.get("id"), record.get("type")
+            if not isinstance(name, str) or not name or name in self.transmissions:
+                raise SpecificationError("Every transmission needs a unique nonempty id")
+            if not isinstance(kind, str) or kind not in TRANSMISSION_JOINT_TYPES:
+                raise SpecificationError(f"Transmission {name}: unsupported type {kind}")
+            joints = record.get("joints")
+            types = TRANSMISSION_JOINT_TYPES[kind]
+            if (
+                not isinstance(joints, (list, tuple))
+                or len(joints) != 2
+                or any(not isinstance(j, str) or j not in self.joints for j in joints)
+                or joints[0] == joints[1]
+                or tuple(self.joints[j]["type"] for j in joints) != types
+            ):
+                raise SpecificationError(
+                    f"Transmission {name}.joints requires distinct {types[0]} and {types[1]} IDs in order"
+                )
+            if kind == "rack_and_pinion":
+                side = record.setdefault("side", 1)
+                if type(side) is not int or side not in (-1, 1):
+                    raise SpecificationError(f"Transmission {name}.side must be -1 or 1")
+            radii = TRANSMISSION_RADII[kind]
+            for parameter, default in TRANSMISSION_DEFAULTS[kind].items():
+                record.setdefault(parameter, default)
+            for parameter in (*radii, *TRANSMISSION_DEFAULTS[kind]):
+                path = f"Transmission {name}.{parameter}"
+                if parameter not in record:
+                    raise SpecificationError(f"{path} is required")
+                raw = record[parameter]
+                value = raw.get("value") if isinstance(raw, dict) else raw
+                if (
+                    not isinstance(value, int | float)
+                    or isinstance(value, bool)
+                    or not math.isfinite(value)
+                ):
+                    raise SpecificationError(f"{path} needs a finite numeric value")
+                if parameter in radii and value <= 0:
+                    raise SpecificationError(f"{path} must be positive")
+                if isinstance(raw, dict):
+                    lo, hi = as_float_list(raw.get("bounds"), 2, f"{path}.bounds")
+                    if not lo < hi or not lo <= value <= hi or (parameter in radii and lo <= 0):
+                        raise SpecificationError(f"{path} has invalid bounds")
+                    record[parameter] = {"value": float(value), "bounds": [lo, hi]}
+                else:
+                    record[parameter] = float(value)
+            self.transmissions[name] = record
 
     def _check_graph_connected(self):
         edges = {b: [] for b in self.bodies}
@@ -425,24 +536,36 @@ class PlanarModel:
                             lo, hi = as_float_list(bound, 2, f"{bid}.{feature}.{axis}.bounds")
                         if not lo < hi or not lo <= p <= hi:
                             raise SpecificationError(f"Invalid bounds for {bid}.{feature}.{axis}")
-                        self.variables.append(Variable(kind, bid, feature, axis, p, lo, hi))
+                        self.variables.append(Variable((kind, bid, feature, axis), p, lo, hi))
+        for name, record in self.transmissions.items():
+            for parameter in (
+                *TRANSMISSION_RADII[record["type"]],
+                *TRANSMISSION_DEFAULTS[record["type"]],
+            ):
+                value = record[parameter]
+                if isinstance(value, dict):
+                    self.variables.append(
+                        Variable(
+                            ("transmission", name, parameter), value["value"], *value["bounds"]
+                        )
+                    )
 
     def updated_spec(self, values):
         out = copy.deepcopy(self.spec)
         byid = {b["id"]: b for b in out["bodies"]}
+        transmissions = {t["id"]: t for t in out.get("transmissions", [])}
         for var, v in zip(self.variables, values, strict=False):
-            container = byid[var.body]["frames" if var.kind == "frame" else "points"]
-            container[var.feature]["pose" if var.kind == "frame" else "xy"][AXES[var.axis]] = float(
-                v
-            )
+            if var.key[0] == "transmission":
+                _, name, parameter = var.key
+                transmissions[name][parameter]["value"] = float(v)
+            else:
+                kind, body, feature, axis = var.key
+                container = byid[body]["frames" if kind == "frame" else "points"]
+                container[feature]["pose" if kind == "frame" else "xy"][AXES[axis]] = float(v)
         return out
 
     def design_mapping(self, values):
-        d = {
-            (v.kind, v.body, v.feature, v.axis): float(x)
-            for v, x in zip(self.variables, values, strict=False)
-        }
-        return d
+        return {v.key: float(x) for v, x in zip(self.variables, values, strict=False)}
 
     def position_and_angle(self, body, feature, kind, q_body, design_values, symbolic=False):
         b = self.bodies[body]
@@ -496,6 +619,51 @@ class PlanarModel:
             )
         raise SpecificationError("Fixed joint has no motion coordinate")
 
+    def _transmission_has_moving_geometry(self, transmission: dict) -> bool:
+        a, b = (self.joints[name]["a"][0] for name in transmission["joints"])
+        return a != b
+
+    def _transmission_errors(
+        self, transmission: dict, Q: list, k: int, design: dict, symbolic: bool = False
+    ) -> tuple[Any, Any]:
+        """Signed motion and pitch-geometry errors. Gear motion is in radians."""
+        a, b = (self.joints[name] for name in transmission["joints"])
+        qa = self.joint_coordinate(a, Q, k, design, symbolic)
+        qb = self.joint_coordinate(b, Q, k, design, symbolic)
+        moving_geometry = self._transmission_has_moving_geometry(transmission)
+        ratio, intercept, expected = transmission_parameters(transmission, design)
+
+        def support_frame(joint: dict) -> tuple[Any, Any]:
+            body, frame = joint["a"]
+            pose = self.q_for(Q, k, body, symbolic) if moving_geometry else [0.0] * 3
+            return self.position_and_angle(body, frame, "frame", pose, design, symbolic)
+
+        pa, _ = support_frame(a)
+        pb, ab = support_frame(b)
+        delta = pa - pb
+        kind = transmission["type"]
+        if kind == "gear":
+            # Use a smooth equality in the NLP, including at coincident centers.
+            geometry = (
+                (delta[0] ** 2 + delta[1] ** 2 - expected**2) / (2 * expected)
+                if symbolic
+                else float(np.linalg.norm(delta)) - expected
+            )
+        elif symbolic:
+            assert ca is not None
+            geometry = -ca.sin(ab) * delta[0] + ca.cos(ab) * delta[1] - expected
+        else:
+            geometry = float(np.dot([-math.sin(ab), math.cos(ab)], delta)) - expected
+        return qb - ratio * qa - intercept, geometry
+
+    def _angle_error(self, error: float) -> float:
+        # Adding a full turn changes the transmission coordinate.
+        return error if self.transmissions else angular_delta(error)
+
+    def _coordinate_error(self, joint: dict, actual: float, desired: float) -> float:
+        error = actual - desired
+        return self._angle_error(error) if joint["type"] == "revolute" else error
+
     def numeric_constraints(
         self, q, dvalues, drivers_values=None, with_targets=False, k=0, include_drivers=True
     ):
@@ -507,22 +675,29 @@ class PlanarModel:
             if joint["type"] in ("revolute", "fixed"):
                 constraints.extend((pa - pb) / self.length_scale)
             if joint["type"] == "fixed":
-                constraints.append(angular_delta(aa - ab))
+                constraints.append(self._angle_error(aa - ab))
             if joint["type"] == "prismatic":
                 normal = np.array([-math.sin(aa), math.cos(aa)])
                 constraints.extend(
-                    [float(normal @ (pb - pa)) / self.length_scale, angular_delta(aa - ab)]
+                    [
+                        float(normal @ (pb - pa)) / self.length_scale,
+                        self._angle_error(aa - ab),
+                    ]
                 )
-        for idx, driver in enumerate(
-            [dr for dr in self.driver_records if "values" in dr] if include_drivers else []
-        ):
-            if "values" in driver:
-                val = driver["values"][k] if drivers_values is None else drivers_values[idx]
-                actual = self.joint_coordinate(self.joints[driver["joint"]], Q, 0, des)
-                if self.joints[driver["joint"]]["type"] == "revolute":
-                    constraints.append(angular_delta(actual - val))
-                else:
-                    constraints.append((actual - val) / self.length_scale)
+        for transmission in self.transmissions.values():
+            coordinate, geometry = self._transmission_errors(transmission, Q, 0, des)
+            scale = 1.0 if transmission["type"] == "gear" else self.length_scale
+            constraints.extend([coordinate / scale, geometry / self.length_scale])
+        if include_drivers:
+            if drivers_values is None:
+                drivers_values = {
+                    dr["joint"]: dr["values"][k] for dr in self.driver_records if "values" in dr
+                }
+            for name, value in drivers_values.items():
+                joint = self.joints[name]
+                actual = self.joint_coordinate(joint, Q, 0, des)
+                scale = self.length_scale if joint["type"] == "prismatic" else 1.0
+                constraints.append(self._coordinate_error(joint, actual, value) / scale)
         if with_targets:
             for target in self.target_records:
                 if "positions" in target:
@@ -544,7 +719,7 @@ class PlanarModel:
                             self.q_for(Q, 0, target["body"]),
                             des,
                         )
-                    constraints.append(0.2 * angular_delta(theta - target["orientations"][k]))
+                    constraints.append(0.2 * self._angle_error(theta - target["orientations"][k]))
         return np.asarray(constraints, dtype=float)
 
     def initial_q(self):
@@ -554,19 +729,13 @@ class PlanarModel:
         current = initial.copy()
         out = []
         # A driver without values is not a prescribed coordinate, so use targets as a weak IK guide.
-        driven = any("values" in d for d in self.driver_records)
+        driven = [dr for dr in self.driver_records if "values" in dr]
         for k in range(self.K):
             q0 = current.copy()
             if k > 0 and driven:
-                last_dr = [dr["values"][k - 1] for dr in self.driver_records if "values" in dr]
-                next_dr = [dr["values"][k] for dr in self.driver_records if "values" in dr]
                 steps = 1
-                for a, b, dr in zip(
-                    last_dr,
-                    next_dr,
-                    [dr for dr in self.driver_records if "values" in dr],
-                    strict=False,
-                ):
+                for dr in driven:
+                    a, b = dr["values"][k - 1 : k + 1]
                     scale = (
                         0.28
                         if self.joints[dr["joint"]]["type"] == "revolute"
@@ -575,7 +744,10 @@ class PlanarModel:
                     steps = max(steps, min(20, math.ceil(abs(b - a) / scale)))
                 for step in range(1, steps + 1):
                     frac = step / steps
-                    vals = [a + (b - a) * frac for a, b in zip(last_dr, next_dr, strict=False)]
+                    vals = {
+                        dr["joint"]: (1 - frac) * dr["values"][k - 1] + frac * dr["values"][k]
+                        for dr in driven
+                    }
 
                     def f(q, vals=vals, q0=q0):
                         r = self.numeric_constraints(q, design, drivers_values=vals)
@@ -603,11 +775,11 @@ class PlanarModel:
                 ]
 
             current = least_squares(f, current, max_nfev=150, ftol=1e-9, xtol=1e-9, gtol=1e-9).x
-            # Equivalent angles differing by 2π describe the same body pose;
-            # unwrap consistently so the NLP does not inherit spurious revolutions.
-            reference = out[-1] if out else initial
-            for idx in range(2, self.nq, 3):
-                current[idx] = reference[idx] + angular_delta(current[idx] - reference[idx])
+            if not self.transmissions:
+                # Without transmissions, equivalent poses can be unwrapped independently.
+                reference = out[-1] if out else initial
+                for idx in range(2, self.nq, 3):
+                    current[idx] = reference[idx] + angular_delta(current[idx] - reference[idx])
             out.append(current.copy())
         return np.asarray(out)
 
@@ -618,8 +790,16 @@ class PlanarModel:
         opti = ca.Opti()
         K = self.K
         L = self.length_scale
+        # Tight residual bands avoid counting redundant transmission equations as
+        # independent NLP equalities when a loop or multiple drives prescribe them.
+        transmission_length_band = min(
+            1e-8, float(opts.get("closure_tolerance", 0.001)) / (100 * L)
+        )
+        transmission_angle_band = min(
+            1e-8, float(opts.get("angular_closure_tolerance", 0.001)) / 100
+        )
         d = opti.variable(len(self.variables)) if self.variables else ca.DM.zeros(0, 1)
-        design = {(v.kind, v.body, v.feature, v.axis): d[i] for i, v in enumerate(self.variables)}
+        design = {v.key: d[i] for i, v in enumerate(self.variables)}
         Q = [opti.variable(self.nq) for _ in range(K)]
         d0 = np.asarray([v.initial for v in self.variables], dtype=float)
         if self.variables:
@@ -697,6 +877,21 @@ class PlanarModel:
                             j["limits"][0] / cscale, coord / cscale, j["limits"][1] / cscale
                         )
                     )
+            for transmission in self.transmissions.values():
+                coordinate, geometry = self._transmission_errors(transmission, Q, k, design, True)
+                if transmission["type"] == "gear":
+                    band = transmission_angle_band
+                else:
+                    coordinate /= L
+                    band = transmission_length_band
+                opti.subject_to(opti.bounded(-band, coordinate, band))
+                # Common-carrier geometry is shared by all samples. Fixed geometry
+                # is checked directly in validation because Opti requires variables.
+                if (
+                    k == 0 or self._transmission_has_moving_geometry(transmission)
+                ) and not geometry.is_constant():
+                    band = transmission_length_band
+                    opti.subject_to(opti.bounded(-band, geometry / L, band))
             for dr in self.driver_records:
                 j = self.joints[dr["joint"]]
                 coord = self.joint_coordinate(j, Q, k, design, symbolic=True)
@@ -749,6 +944,12 @@ class PlanarModel:
                 "acceptable_tol": float(opts.get("acceptable_tol", 1e-6)),
                 "sb": "yes",
                 "mu_strategy": "adaptive",
+                # Compatible loops or drives can give redundant equalities.
+                **(
+                    {"dependency_detector": "mumps", "dependency_detection_with_rhs": "yes"}
+                    if self.transmissions
+                    else {}
+                ),
             },
         }
         opti.solver("ipopt", ipopt_opts)
@@ -771,7 +972,7 @@ class PlanarModel:
             if j["type"] == "prismatic":
                 lin.append(abs(float(np.dot([-math.sin(aa), math.cos(aa)], pb - pa))))
             if j["type"] in ("fixed", "prismatic"):
-                ang.append(abs(angular_delta(aa - ab)))
+                ang.append(abs(self._angle_error(aa - ab)))
             if "limits" in j and j["type"] != "fixed":
                 coordinate = float(self.joint_coordinate(j, Q, 0, design))
                 lo, hi = j["limits"]
@@ -782,9 +983,26 @@ class PlanarModel:
                 j = self.joints[jid]
                 actual = float(self.joint_coordinate(j, Q, 0, design))
                 if j["type"] == "revolute":
-                    drive_ang.append(abs(angular_delta(actual - desired)))
+                    drive_ang.append(abs(self._coordinate_error(j, actual, desired)))
                 else:
                     drive_lin.append(abs(actual - desired))
+        transmissions = {}
+        transmission_ang = 0.0
+        transmission_lin = 0.0
+        transmission_geom = 0.0
+        for name, transmission in self.transmissions.items():
+            coordinate, geometry = self._transmission_errors(transmission, Q, 0, design)
+            if transmission["type"] == "gear":
+                transmission_ang = max(transmission_ang, abs(coordinate))
+                coordinate_key = "coordinate_radians"
+            else:
+                transmission_lin = max(transmission_lin, abs(coordinate))
+                coordinate_key = "coordinate_length_units"
+            transmission_geom = max(transmission_geom, abs(geometry))
+            transmissions[name] = {
+                coordinate_key: float(coordinate),
+                "geometry_length_units": float(geometry),
+            }
         return {
             "closure_length": max(lin, default=0.0),
             "closure_angle": max(ang, default=0.0),
@@ -792,9 +1010,13 @@ class PlanarModel:
             "driver_angle": max(drive_ang, default=0.0),
             "joint_limit_length": max(limit_lin, default=0.0),
             "joint_limit_angle": max(limit_ang, default=0.0),
+            "transmission_length": transmission_lin,
+            "transmission_angle": transmission_ang,
+            "transmission_geometry": transmission_geom,
+            "transmission_residuals": transmissions,
         }
 
-    def _analyze(self, opt_spec, dvalues, Qvalues, solver_info=None):
+    def _analyze(self, dvalues, Qvalues):
         design = self.design_mapping(dvalues)
         Q = [np.asarray(x, dtype=float) for x in Qvalues]
         target_position = []
@@ -822,7 +1044,8 @@ class PlanarModel:
             r0 = self.numeric_constraints(q, dvalues, include_drivers=False)
             jac = np.zeros((len(r0), len(q)))
             for j in range(len(q)):
-                step = 1e-6 * max(1.0, abs(q[j]))
+                scale = self.length_scale if self.transmissions and j % 3 != 2 else 1.0
+                step = 1e-6 * max(scale, abs(q[j]))
                 x = q.copy()
                 x[j] += step
                 y = q.copy()
@@ -830,7 +1053,7 @@ class PlanarModel:
                 jac[:, j] = (
                     self.numeric_constraints(x, dvalues, include_drivers=False)
                     - self.numeric_constraints(y, dvalues, include_drivers=False)
-                ) / (2 * step)
+                ) * (scale / (2 * step))
             sv = np.linalg.svd(jac, compute_uv=False)
             eps = max(sv[0] * 1e-7, 1e-10) if len(sv) else 1e-10
             rank = int(np.sum(sv > eps))
@@ -861,7 +1084,7 @@ class PlanarModel:
                         )
                         theta = float(theta)
                     result["orientation"] = theta
-                    target_angle.append(abs(angular_delta(theta - tgt["orientations"][k])))
+                    target_angle.append(abs(self._angle_error(theta - tgt["orientations"][k])))
                 generated_targets.append({"sample": k, **result})
 
         def rms(xs: list[float]) -> float:
@@ -872,6 +1095,9 @@ class PlanarModel:
 
         mobility = 3 * len(self.moving) - sum(
             (3 if j["type"] == "fixed" else 2) for j in self.joints.values()
+        )
+        mobility -= sum(
+            1 + self._transmission_has_moving_geometry(t) for t in self.transmissions.values()
         )
         # Validate actual optimized body-local distances, not merely IPOPT status.
         geom_violation = 0.0
@@ -923,6 +1149,12 @@ class PlanarModel:
             "continuation_pass": None,
             "warnings": [],
         }
+        if self.transmissions:
+            validation.update(
+                transmission_max_length_units=maxv("transmission_length"),
+                transmission_max_angle_radians=maxv("transmission_angle"),
+                transmission_geometry_max_length_units=maxv("transmission_geometry"),
+            )
         if mobility != 1:
             validation["warnings"].append(
                 f"Generic planar Grübler count is {mobility} (not 1). Multiple driven degrees of freedom may be intentional; numeric rank is also reported."
@@ -931,7 +1163,12 @@ class PlanarModel:
             validation["warnings"].append(
                 "Potential singularity in sampled configurations; inspect Jacobian diagnostics"
             )
-        return validation, generated_targets, joint_states
+        return (
+            validation,
+            generated_targets,
+            joint_states,
+            [m["transmission_residuals"] for m in measures],
+        )
 
     def verify_continuation(
         self, dvalues, Qvalues, verification_substeps, samples: list[dict] | None = None
@@ -943,6 +1180,12 @@ class PlanarModel:
             "continuation_max_closure_angle_radians": None,
             "continuation_max_pose_jump_normalized": None,
         }
+        if self.transmissions:
+            defaults.update(
+                continuation_max_transmission_length_units=None,
+                continuation_max_transmission_angle_radians=None,
+                continuation_max_transmission_geometry_length_units=None,
+            )
         if verification_substeps <= 0:
             return {**defaults, "continuation_note": "Verification explicitly disabled"}
         design = self.design_mapping(dvalues)
@@ -989,6 +1232,11 @@ class PlanarModel:
         max_jump = 0.0
         max_limit_lin = 0.0
         max_limit_ang = 0.0
+        max_trans_lin = 0.0
+        max_trans_ang = 0.0
+        max_trans_geom = 0.0
+        length_tol = float(self.options.get("closure_tolerance", 0.001))
+        angle_tol = float(self.options.get("angular_closure_tolerance", 0.001))
         failures = []
         for k in range(self.K - 1):
             start = np.asarray(Qvalues[k], dtype=float)
@@ -996,27 +1244,15 @@ class PlanarModel:
             previous = start.copy()
             for h in range(1, verification_substeps + 2):
                 frac = h / (verification_substeps + 1)
-                vals = [
-                    dr["values"][k] * (1 - frac) + dr["values"][k + 1] * frac for dr in prescribed
-                ]
-                targets = {dr["joint"]: v for dr, v in zip(prescribed, vals, strict=False)}
+                targets = {
+                    dr["joint"]: dr["values"][k] * (1 - frac) + dr["values"][k + 1] * frac
+                    for dr in prescribed
+                }
                 guess = previous * (1 - frac) + end * frac
 
-                def f(x, vals=vals, guess=guess):
-                    # Only joint graph residuals plus the selected interpolated drive(s).
-                    r = self.numeric_constraints(x, dvalues, include_drivers=False)
-                    des = self.design_mapping(dvalues)
-                    qlist = [np.asarray(x, dtype=float)]
-                    extras = []
-                    for dr, val in zip(prescribed, vals, strict=False):
-                        j = self.joints[dr["joint"]]
-                        actual = self.joint_coordinate(j, qlist, 0, des)
-                        extras.append(
-                            angular_delta(actual - val)
-                            if j["type"] == "revolute"
-                            else (actual - val) / L
-                        )
-                    return np.r_[r, extras, 1e-7 * (x - guess) / scaling]
+                def f(x, targets=targets, guess=guess):
+                    r = self.numeric_constraints(x, dvalues, drivers_values=targets)
+                    return np.r_[r, 1e-7 * (x - guess) / scaling]
 
                 sol = least_squares(f, guess, max_nfev=120, ftol=1e-10, xtol=1e-10, gtol=1e-10)
                 met = self.constraint_metrics(sol.x, dvalues, targets)
@@ -1026,12 +1262,22 @@ class PlanarModel:
                 max_drive_ang = max(max_drive_ang, met["driver_angle"])
                 max_limit_lin = max(max_limit_lin, met["joint_limit_length"])
                 max_limit_ang = max(max_limit_ang, met["joint_limit_angle"])
+                max_trans_lin = max(max_trans_lin, met["transmission_length"])
+                max_trans_ang = max(max_trans_ang, met["transmission_angle"])
+                max_trans_geom = max(max_trans_geom, met["transmission_geometry"])
                 jump = float(np.max(np.abs((sol.x - previous) / scaling)))
                 max_jump = max(max_jump, jump)
-                if met["closure_length"] > float(self.options.get("closure_tolerance", 0.001)):
-                    failures.append(
-                        {"interval": k, "substep": h, "closure_length": met["closure_length"]}
-                    )
+                failure = {"interval": k, "substep": h}
+                if met["closure_length"] > length_tol:
+                    failure["closure_length"] = met["closure_length"]
+                if (
+                    met["transmission_length"] > length_tol
+                    or met["transmission_angle"] > angle_tol
+                    or met["transmission_geometry"] > length_tol
+                ):
+                    failure["transmission_residuals"] = met["transmission_residuals"]
+                if len(failure) > 2:
+                    failures.append(failure)
                 if h <= verification_substeps and samples is not None:
                     samples.append(
                         {
@@ -1043,16 +1289,22 @@ class PlanarModel:
                                 for name, joint in self.joints.items()
                                 if joint["type"] != "fixed"
                             },
+                            **(
+                                {"transmission_residuals": met["transmission_residuals"]}
+                                if self.transmissions
+                                else {}
+                            ),
                         }
                     )
                 previous = sol.x.copy()
-        length_tol = float(self.options.get("closure_tolerance", 0.001))
-        angle_tol = float(self.options.get("angular_closure_tolerance", 0.001))
         drive_length_tol = float(self.options.get("driver_tolerance", 0.001))
         drive_angle_tol = float(self.options.get("angular_driver_tolerance", 0.001))
         passed = (
             max_lin <= length_tol
             and max_ang <= angle_tol
+            and max_trans_lin <= length_tol
+            and max_trans_ang <= angle_tol
+            and max_trans_geom <= length_tol
             and max_drive_lin <= drive_length_tol
             and max_drive_ang <= drive_angle_tol
             and max_limit_lin <= drive_length_tol
@@ -1074,6 +1326,15 @@ class PlanarModel:
             "continuation_driver_joint_ids": [dr["joint"] for dr in prescribed],
             "continuation_note": "Interpolated joint-coordinate continuation; local numeric check, not collision/formal branch proof",
             "continuation_failures": failures[:12],
+            **(
+                {
+                    "continuation_max_transmission_length_units": max_trans_lin,
+                    "continuation_max_transmission_angle_radians": max_trans_ang,
+                    "continuation_max_transmission_geometry_length_units": max_trans_geom,
+                }
+                if self.transmissions
+                else {}
+            ),
         }
 
     def body_poses(self, configuration: np.ndarray) -> dict[str, list[float]]:
@@ -1142,7 +1403,7 @@ class PlanarModel:
                         "distance": float(np.linalg.norm(pa - pb)),
                     }
                 )
-        validation, trajectory, states = self._analyze(output_mechanism, values, poses)
+        validation, trajectory, states, transmission_states = self._analyze(values, poses)
         intermediate = []
         validation.update(
             self.verify_continuation(
@@ -1157,6 +1418,12 @@ class PlanarModel:
         geometry_ok = validation["geometry_constraint_max_violation_length_units"] <= float(
             self.options.get("closure_tolerance", 0.001)
         )
+        transmission_ok = max(
+            validation.get("transmission_max_length_units", 0.0),
+            validation.get("transmission_geometry_max_length_units", 0.0),
+        ) <= float(self.options.get("closure_tolerance", 0.001)) and validation.get(
+            "transmission_max_angle_radians", 0.0
+        ) <= float(self.options.get("angular_closure_tolerance", 0.001))
         driver_ok = (
             validation["driver_max_length_units"]
             <= float(self.options.get("driver_tolerance", 0.001))
@@ -1175,13 +1442,25 @@ class PlanarModel:
         contin_ok = validation["continuation_pass"] is True
         verdict = (
             "success"
-            if successful and closure_ok and driver_ok and geometry_ok and target_ok and contin_ok
+            if all(
+                (
+                    successful,
+                    closure_ok,
+                    driver_ok,
+                    geometry_ok,
+                    transmission_ok,
+                    target_ok,
+                    contin_ok,
+                )
+            )
             else "infeasible_or_unverified"
         )
         if not successful:
             validation["warnings"].append(f"IPOPT did not report success: {error}")
         if not geometry_ok:
             validation["warnings"].append("At least one geometric design constraint was violated")
+        if not transmission_ok:
+            validation["warnings"].append("At least one transmission constraint was violated")
         if not target_ok:
             validation["warnings"].append("Specified path/pose tolerances not achieved")
         if not contin_ok:
@@ -1225,10 +1504,13 @@ class PlanarModel:
                 "intermediate": intermediate,
                 "joint_coordinates": states,
                 "generated_targets": trajectory,
+                **({"transmission_residuals": transmission_states} if self.transmissions else {}),
             },
             "validation": validation,
             "optimization": {
-                "backend": "CasADi / IPOPT, exact joint constraints",
+                "backend": "CasADi / IPOPT, joint and transmission constraints"
+                if self.transmissions
+                else "CasADi / IPOPT, exact joint constraints",
                 "solver_success": successful,
                 "return_status": status,
                 "iterations": iterations,
@@ -1421,14 +1703,60 @@ def fivebar_example(samples=9):
     }
 
 
-def schema():
+def schema() -> dict:
     """Agent-readable concise JSON Schema plus semantic documentation."""
+    transmissions = []
+    for kind, radii in TRANSMISSION_RADII.items():
+        properties = {
+            "id": {"type": "string", "minLength": 1},
+            "type": {"const": kind},
+            "joints": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 2,
+                "maxItems": 2,
+                "uniqueItems": True,
+                "description": f"Ordered joint IDs of types {', '.join(TRANSMISSION_JOINT_TYPES[kind])}.",
+            },
+            **{name: {"$ref": "#/$defs/positive_parameter"} for name in radii},
+            **{
+                name: {"$ref": "#/$defs/transmission_parameter", "default": default}
+                for name, default in TRANSMISSION_DEFAULTS[kind].items()
+            },
+        }
+        if kind == "rack_and_pinion":
+            properties["side"] = {"enum": [-1, 1], "default": 1}
+        transmissions.append(
+            {
+                "type": "object",
+                "required": ["id", "type", "joints", *radii],
+                "properties": properties,
+            }
+        )
+
+    def parameter_schema(positive: bool) -> dict:
+        number = {"type": "number", **({"exclusiveMinimum": 0} if positive else {})}
+        return {
+            "oneOf": [
+                number,
+                {
+                    "type": "object",
+                    "required": ["value", "bounds"],
+                    "properties": {
+                        "value": number,
+                        "bounds": {"type": "array", "items": number, "minItems": 2, "maxItems": 2},
+                    },
+                },
+            ]
+        }
+
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Planar rigid-body dimensional synthesis input",
         "description": "Mechanism-neutral graph of bodies and joint frames with sampled motion targets. Radians only. See --help / module docstring for constraints, optimization policy, and output interpretation.",
         "type": "object",
-        "required": ["bodies", "joints", "targets"],
+        "required": ["bodies", "joints"],
+        "anyOf": [{"required": ["targets"]}, {"required": ["drivers"]}],
         "properties": {
             "units": {
                 "type": "string",
@@ -1478,6 +1806,11 @@ def schema():
                         },
                     },
                 },
+            },
+            "transmissions": {
+                "type": "array",
+                "description": "Optional external gear and rack constraints with pitch geometry.",
+                "items": {"oneOf": transmissions},
             },
             "targets": {
                 "type": "array",
@@ -1553,7 +1886,9 @@ def schema():
                     "smoothness": {"type": "number", "minimum": 0},
                     "verify_substeps": {"type": "integer", "minimum": 0},
                     "closure_tolerance": {"type": "number", "exclusiveMinimum": 0},
+                    "angular_closure_tolerance": {"type": "number", "exclusiveMinimum": 0},
                     "driver_tolerance": {"type": "number", "exclusiveMinimum": 0},
+                    "angular_driver_tolerance": {"type": "number", "exclusiveMinimum": 0},
                     "trajectory_tolerance": {"type": "number", "exclusiveMinimum": 0},
                     "orientation_tolerance": {"type": "number", "exclusiveMinimum": 0},
                     "continuation_jump_threshold": {"type": "number", "exclusiveMinimum": 0},
@@ -1565,6 +1900,8 @@ def schema():
             },
         },
         "$defs": {
+            "positive_parameter": parameter_schema(positive=True),
+            "transmission_parameter": parameter_schema(positive=False),
             "pose": {
                 "type": "array",
                 "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}],
