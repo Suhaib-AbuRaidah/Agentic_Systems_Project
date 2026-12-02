@@ -166,6 +166,8 @@ TestReport(
     allowed_mesh_issues: tuple[AllowedMeshIssues, ...] = (),
     metrics: tuple[TestMetric, ...] = (),
     artifacts: tuple[TestArtifact, ...] = (),
+    diagnostics: tuple[TestFailure, ...] = (),
+    notes: tuple[str, ...] = (),
 )
 ```
 
@@ -390,6 +392,13 @@ optional `name` replaces the generated check name.
 
 Passes when the selected triangle meshes do not collide. This is a direct collision test. It does
 not use the compiler's meaningful overlap thresholds.
+
+One exception: faces that only touch between two parts connected directly by a joint (a slider on
+its guide, a pin in its eye) pass. "Only touch" means the shared solid is at most 1e-6 m thick
+on average: overlap volume <= 1e-6 m x contact area. The report lists each such pair
+once in `notes` and the compile feedback shows it as a NOTE, not a failure. Any deeper overlap, and
+any contact between parts that no joint connects, still fails. `expect_no_collision_at_poses()`
+applies the same rule at each pose.
 
 ### `expect_collision(part_a, part_b, *, shape_a=None, shape_b=None, name=None)`
 

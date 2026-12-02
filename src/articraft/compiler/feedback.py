@@ -211,6 +211,17 @@ def _signals_from_report(report: dict[str, Any]) -> list[CompileSignal]:
         _warning_signal(str(item)) for item in report.get("warnings", []) if str(item).strip()
     ]
     signals += [_allowance_signal(str(a)) for a in report.get("allowances", []) if str(a).strip()]
+    signals += [
+        CompileSignal(
+            "note",
+            "joint_contact",
+            "NOTE_JOINT_CONTACT",
+            "Faces touching at a joint: allowed, not a collision.",
+            details=str(note),
+        )
+        for note in report.get("notes", [])
+        if str(note).strip()
+    ]
     signals += [_test_signal(f) for f in report.get("failures", [])]
     signals += [
         _test_signal({**finding, "source": "compiler"}, severity="warning")

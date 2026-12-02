@@ -45,6 +45,13 @@ DEFAULT_MESH_TOLERANCE = 0.001
 DEFAULT_CONTACT_TOLERANCE = 1e-6
 DEFAULT_OVERLAP_TOLERANCE = 0.005
 DEFAULT_OVERLAP_VOLUME_TOLERANCE = 5e-7
+# Two parts joined by a joint may touch: a slider rides its guide, a pin sits in
+# its eye. Exact face contact still "collides" for the triangle test, so
+# expect_no_collision passes a jointed pair whose shared solid is at most this
+# thick on average (overlap volume <= 1 um x contact area). 1 um is the SDK's
+# contact tolerance; it is ~100x the float32 rounding of the boolean at 0.1 m
+# and ~500x below a 0.5 mm penetration, which still fails.
+JOINT_CONTACT_THICKNESS = 1e-6
 
 
 class FailureKind(StrEnum):
@@ -156,6 +163,8 @@ class TestReport:
     artifacts: tuple[TestArtifact, ...] = ()
     diagnostics: tuple[TestFailure, ...] = ()
     """Compiler checks that report a finding without blocking the export."""
+    notes: tuple[str, ...] = ()
+    """Informational findings, such as faces touching at a joint."""
 
 
 @dataclass
@@ -178,6 +187,10 @@ class TestContext:
     _metrics: list[TestMetric] = field(default_factory=list)
     _artifacts: list[TestArtifact] = field(default_factory=list)
     _kernel_cache: MeshCollisionKernel | None = field(default=None, init=False, repr=False)
+    # (part_a, part_b, joint) -> (checks, largest overlap volume, first check name)
+    _joint_contacts: dict[tuple[str, str, str], tuple[int, float, str]] = field(
+        default_factory=dict, init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         if not isinstance(self.model, RigidBodyAssembly):
@@ -200,6 +213,13 @@ class TestContext:
             allowed_mesh_issues=tuple(self._allowed_mesh_issues),
             metrics=tuple(self._metrics),
             artifacts=tuple(self._artifacts),
+            notes=tuple(
+                f"Joint contact allowed: {a!r} and {b!r} touch where joint {joint!r} connects "
+                f"them, in {count} check(s) (first: {first}). Largest overlap volume "
+                f"{largest:.3g} m^3, within a {JOINT_CONTACT_THICKNESS:g} m contact layer; "
+                "not counted as a collision."
+                for (a, b, joint), (count, largest, first) in self._joint_contacts.items()
+            ),
         )
 
     def check(self, name: str, ok: bool, details: str = "") -> bool:
@@ -856,15 +876,21 @@ class TestContext:
         shape_b: str | None = None,
         name: str | None = None,
     ) -> bool:
+        check_name = (
+            name
+            or f"expect_no_collision_at_poses({_part_name(part_a, field_name='part_a')},"
+            f"{_part_name(part_b, field_name='part_b')})"
+        )
+
         def check() -> str | None:
             query = self._collision_query(part_a, part_b, shape_a=shape_a, shape_b=shape_b)
-            return _collision_details(query) if query.collided else None
+            if not query.collided or self._joint_contact(query, shape_a, shape_b, check_name):
+                return None
+            return _collision_details(query)
 
         failures = self._check_poses(poses, check)
         return self._record(
-            name
-            or f"expect_no_collision_at_poses({_part_name(part_a, field_name='part_a')},"
-            f"{_part_name(part_b, field_name='part_b')})",
+            check_name,
             not failures,
             "all samples clear" if not failures else "\n".join(failures[:10]),
             kind=FailureKind.OVERLAP,
@@ -991,9 +1017,8 @@ class TestContext:
     ) -> bool:
         query = self._collision_query(part_a, part_b, shape_a=shape_a, shape_b=shape_b)
         check_name = name or _check_name("expect_no_collision", query)
-        return self._record(
-            check_name, not query.collided, _collision_details(query), kind=FailureKind.OVERLAP
-        )
+        clear = not query.collided or self._joint_contact(query, shape_a, shape_b, check_name)
+        return self._record(check_name, clear, _collision_details(query), kind=FailureKind.OVERLAP)
 
     def expect_collision(
         self,
@@ -1642,6 +1667,40 @@ class TestContext:
             [np.asarray(mesh.vertices) for mesh in self._selected_world_meshes(part, shape)],
             axis=0,
         )
+
+    def _joint_contact(
+        self,
+        query: CollisionQuery,
+        shape_a: str | None,
+        shape_b: str | None,
+        check_name: str,
+    ) -> bool:
+        """Whether a collision is only faces touching between two parts a joint connects."""
+        joint = next(
+            (
+                item.name
+                for item in self.model.joints
+                if {getattr(item.body0, "name", None), getattr(item.body1, "name", None)}
+                == {query.part_a, query.part_b}
+            ),
+            None,
+        )
+        if joint is None:
+            return False
+        volume = self._kernel().touching_overlap(
+            query.part_a,
+            query.part_b,
+            self._placement(),
+            shape_a=shape_a,
+            shape_b=shape_b,
+            thickness=JOINT_CONTACT_THICKNESS,
+        )
+        if volume is None:
+            return False
+        key = (*_pair_key(query.part_a, query.part_b), joint)
+        count, largest, first = self._joint_contacts.get(key, (0, 0.0, check_name))
+        self._joint_contacts[key] = (count + 1, max(largest, volume), first)
+        return True
 
     def _overlap_is_allowed(self, query: CollisionQuery) -> bool:
         if query.shape_a is None or query.shape_b is None:
