@@ -77,3 +77,52 @@ One FULL rerun of the same frozen task on 2026-12-02, with the same settings ($1
 The model itself was right again: a prismatic slider joint and a successful planar solve (`synthesize_planar_mechanism`).
 
 **Conclusion:** the feedback fix removed the failure mode it targeted: oversized feedback, compaction and stale repairs. It did not turn this task into a pass. The next blocker is that touching faces count as a collision in the agent's own checks. That is a verifier strictness question, left unchanged here on purpose. n = 1 run each, so this is not a statistical claim.
+
+### Rerun 2: after the joint-contact rule (2026-12-02)
+
+**Change:** `expect_no_collision` and `expect_no_collision_at_poses` now pass faces that only touch between two parts connected directly by a joint.
+- "Only touch" means the solid the two shapes share is at most 1 µm thick on average: overlap volume ≤ 1e-6 m × contact area, the area being half that solid's surface.
+- Why 1 µm: it is the SDK's contact tolerance. It sits about 100× above the float32 rounding of the boolean at 0.1 m, and 500× below a 0.5 mm penetration.
+- A fixed volume cutoff does not scale with face size.
+- Any deeper overlap, contact between parts that no joint connects, and open meshes still fail.
+- Each allowed pair appears once in the feedback as a NOTE, not a failure.
+- Tests: three cases in [tests/test_testing_sdk.py](../tests/test_testing_sdk.py): slider touching its guide passes; the same contact without a joint fails; 0.5 mm penetration on the jointed pair fails.
+
+**Offline re-check first (free).** [scripts/recheck_eval_runs.py](../scripts/recheck_eval_runs.py) recompiled every eval run with the verifier before and after the change:
+
+| Run | Before | After | Why |
+|---|---|---|---|
+| fourbar_swing FULL / BASELINE | PASS / PASS – needs review | same | no joint contact |
+| cam_lift FULL / BASELINE | PASS / PASS – needs review | same | no joint contact |
+| slidercrank_stroke BASELINE | PASS – needs review | same | no joint contact |
+| slidercrank_stroke FULL (frozen) | FAIL | **FAIL** | 2 of 148 failing rod/slider poses were touching at `rod_slider_pin` (3.5e-14 m³) and now pass; 146 are real penetration |
+| slidercrank_stroke FULL, Rerun 1 | FAIL | **PASS – needs review** | its only failure was rod/slider touching at `rod_slider_pin` (116 checks, 3.7e-22 m³). Review reasons: its own `allow_isolated_part` declarations. Stroke 50.00 mm |
+
+The [verdict regression gate](../tests/test_verdict_regression.py) shows the same 146-for-148 change on the committed copy of the frozen run, and nothing else.
+
+**Paid rerun.** One FULL rerun of the frozen task with the same settings and final check as before. Raw entry: the second item in [benchmarks/eval_rerun_results.json](../benchmarks/eval_rerun_results.json). Trace: [docs/traces/eval_rerun2/slidercrank_stroke-full/](traces/eval_rerun2/slidercrank_stroke-full/).
+
+| | Original (2026-12-01) | Rerun 1 (feedback fix) | Rerun 2 (+ joint contact) |
+|---|---|---|---|
+| Final check | FAIL (repair cap) | FAIL (repair cap) | **PASS** |
+| Measured stroke | – | – | 50.00 mm (target 50 ± 1 mm) |
+| Compiles / repair rounds | 4 / 3 | 4 / 3 | 3 / 2 |
+| Compile feedback, all compiles | 866 KB | 6.8 KB | 8.3 KB |
+| Compactions | 2 | 0 | 0 |
+| Tokens | 6.30 M | 3.26 M | 7.75 M |
+| Duration | 870 s | 369 s | 1118 s |
+| Cost | $0.144 | $0.060 | $0.120 |
+
+**What happened:**
+- Compiles 1 and 2 failed on mesh health, because some shapes were two separate solids. In compile 1 these were the twin guide rails (built as one shape) and the crank and rod pins; in compile 2, only the rails. Compile 3 passed.
+- From compile 1, three jointed pairs were reported as joint contact (NOTE), at all 121 poses: crank/ground at `crank_pivot`, ground/slider at `slider_guide`, rod/slider at `rod_slider_pin`.
+- With the verifier before the change, the same final design fails 363 checks (3 pairs × 121 poses), all of them this contact. On this run, the rule is what turned FAIL into PASS.
+
+**What the allowed contact actually is:**
+- rod/slider: faces touching exactly, 3.6e-23 m³ (float noise).
+- crank/ground and ground/slider: zero-clearance cylinder fits. The pivot shaft has the same radius as its hole, and so do the 4 mm rails and their bores.
+- Meshing both cylinders at 0.5 mm tolerance leaves thin slivers between their facets: 126 per cylinder, 7.4e-11 and 2.1e-10 m³ in total.
+- Their mean thickness is 0.70 µm and 0.51 µm, which is within the 1 µm rule. At the crank pivot the deepest point reaches 1.4 µm.
+- So the rule allows these because it averages. A limit on local depth instead would fail them, although on paper they are exact contact.
+
+**Limits:** n = 1 run. The agent built a different design from Rerun 1, so the cost, token and time changes are not caused by the rule. Rerun 2 spent most of its time before its first compile, which came at event 131 of 153. Spend for this rerun: $0.120.

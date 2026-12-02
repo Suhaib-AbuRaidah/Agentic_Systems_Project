@@ -66,6 +66,21 @@ The agent now saw and fixed its real overlap in one round, but it still hit the 
 
 The frozen results table above is unchanged. Spend for this rerun: $0.060.
 
+## Rerun 2: slider-crank FULL after the joint-contact rule
+
+Rerun 1 failed only because touching faces at a joint counted as a collision. The agent's `expect_no_collision` checks now allow faces that only touch between two parts a joint connects directly. "Only touch" means an overlap at most 1 µm thick on average. Deeper overlap, and contact between unconnected parts, still fail. Details: [ERROR_ANALYSIS.md](ERROR_ANALYSIS.md#rerun-2-after-the-joint-contact-rule-2026-12-02).
+
+| slidercrank_stroke, FULL | Final check | Compiles | Feedback | Compactions | Tokens | Duration | Cost |
+|---|---|---|---|---|---|---|---|
+| Original (table above) | FAIL | 4 | 866 KB | 2 | 6.30 M | 870 s | $0.144 |
+| Rerun 1 (feedback fix) | FAIL | 4 | 6.8 KB | 0 | 3.26 M | 369 s | $0.060 |
+| Rerun 2 ([trace](traces/eval_rerun2/slidercrank_stroke-full/)) | **PASS** (stroke 50.00 mm) | 3 | 8.3 KB | 0 | 7.75 M | 1118 s | $0.120 |
+
+- Rerun 2's final design would fail 363 checks with the earlier verifier, all of them joint contact. Two of those contacts are zero-clearance cylinder fits whose meshed facets overlap by 0.5–0.7 µm on average.
+- Re-checked offline with the new rule, the six frozen runs keep their verdicts. Rerun 1 would now be "PASS – needs review" because of its own isolated-part allowances.
+
+The frozen results table above is unchanged. n = 1. Spend for this rerun: $0.120.
+
 ## How to reproduce
 
 ```shell
