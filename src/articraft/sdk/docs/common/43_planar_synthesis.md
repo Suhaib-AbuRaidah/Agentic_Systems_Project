@@ -22,6 +22,9 @@ Sample equations into ordered target rows before calling the tool. Use matching 
 
 ## Transmissions
 
+Use [gear-pair synthesis](54_gear_pair_synthesis.md) to derive constraints and select compatible integer tooth counts for spur meshes.
+Use [rack-and-pinion synthesis](55_rack_and_pinion_synthesis.md) to size racks and pinions from the solved travel.
+
 ```json
 [
   {"id":"mesh","type":"gear","joints":["input","output"],
@@ -40,6 +43,8 @@ These equations use the declared joint coordinates at every station. For a movin
 Read the optimized parameters from `mechanism.transmissions` and their changes from `design_changes`. The result includes signed residuals per transmission in `motion.transmission_residuals` and at intermediate stations. A gear coordinate residual is in radians. A rack coordinate residual and both geometry residuals are in task length units. Transmission residuals use the length and angular closure tolerances and participate in both waypoint and continuation checks.
 
 The generic mobility count includes one motion equation per transmission. It also counts pitch geometry when the two A frames belong to different bodies. Use the sampled Jacobian rank to detect redundant constraints and changes in mobility.
+
+A transmission pitch radius can refer by name to an entry in the task's `pitch_radii` map. Every reference uses the same fixed or adjustable length. Gear transmissions can bound their derived signed ratio and center distance with `ratio_bounds` and `shaft_spacing_bounds`.
 
 ## Solve, build and check
 

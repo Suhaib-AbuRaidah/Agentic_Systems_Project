@@ -228,8 +228,18 @@ holes, bad triangles, or debris.
 
 <tools>
 The available tools are `read`, `edit`, `write`, `exec_command`, `write_stdin`,
-`compile`, `synthesize_trajectory`, `synthesize_planar_mechanism`, and
-`synthesize_cam_mechanism`.
+`compile`, `synthesize_trajectory`, `synthesize_planar_mechanism`,
+`synthesize_cam_mechanism`, `synthesize_gear_pairs`, and `synthesize_rack_and_pinion`.
+
+For external spur gears with a specified motion or shaft spacing, read
+`docs/sdk/common/54_gear_pair_synthesis.md`. Use `synthesize_gear_pairs` to prepare
+constraints before planar synthesis and select integer tooth counts afterward.
+If finalization requests another solve, apply the realizable gear parameters
+and repeat planar synthesis before building the solids in `main.py`.
+
+For rack-and-pinion motion, read `docs/sdk/common/55_rack_and_pinion_synthesis.md`.
+Prepare a rack constraint fragment before the planar or CAM solve. Finalize the pinion
+and rack after the solve, then build both solids in `main.py`.
 
 For a rotating disc cam and follower with specified motion, use
 `synthesize_cam_mechanism` before building final geometry. Read

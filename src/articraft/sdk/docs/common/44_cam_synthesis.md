@@ -73,6 +73,7 @@ viewer playback.
 Select [FCStd for the run](51_freecad_export.md). Use the same disc, joint helper, and
 `cam_targets`. Compile registers the path mate and the independent cam drive.
 Declare only the cam shaft in the task's `drivers`. Put follower motion in `targets`.
+Merge a [rack-and-pinion fragment](55_rack_and_pinion_synthesis.md) into a task in metres to include its transmission in the solve.
 
 The roller center follows an outward offset of the physical rim by its radius.
 The compiler fits a spline to that offset and checks its accuracy before export.
@@ -82,6 +83,6 @@ path mate. Compilation checks the resulting target poses, gap, and penetration.
 
 The FCStd workflow supports one circular roller and a unique revolute input between cam and ground.
 The joint graph must have two free planar coordinates before adding the roller mate.
-Polygon or capsule followers, multiple contacts, additional mates or drives, and offsets that
+Polygon or capsule followers, multiple contacts, separately authored mates or drives, and offsets that
 cannot be represented within tolerance are rejected. The legacy synthesis solver still accepts
 the footprint types listed above.

@@ -56,7 +56,9 @@ def _planar_transmissions(
     initial = result["motion"]["joint_coordinates"][0]
     for record in records:
         a, b = (model.get_joint(name) for name in record["joints"])
-        ratio, offset, separation = transmission_parameters(record)
+        ratio, offset, separation = transmission_parameters(
+            record, pitch_radii=result["mechanism"].get("pitch_radii")
+        )
         offset += ratio * initial[a.name] - initial[b.name]
         if b.is_prismatic:
             ratio *= scale
