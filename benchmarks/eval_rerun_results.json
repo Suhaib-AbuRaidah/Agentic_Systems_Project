@@ -25,5 +25,35 @@
     ],
     "measured": null,
     "trace": "docs/traces/eval_rerun/slidercrank_stroke-full"
+  },
+  {
+    "task": "slidercrank_stroke",
+    "config": "full",
+    "run_dir": "runs/eval_rerun2/full/20261202-093713-an-inline-slider-crank-mechanism-crank-25-mm-dri",
+    "exit_code": 0,
+    "stopped": "",
+    "run_status": "success",
+    "run_claimed": "PASS",
+    "run_error": "",
+    "attempts": 3,
+    "repair_rounds": 2,
+    "duration": 1118.469,
+    "cost": 0.12000812,
+    "token_usage": {
+      "cached_input_tokens": 7540305,
+      "input_tokens": 7698310,
+      "output_tokens": 49719,
+      "cache_write_tokens": 157804,
+      "total_tokens": 7748029
+    },
+    "final_verdict": "PASS",
+    "final_reasons": [],
+    "measured": {
+      "ok": true,
+      "value": 50.00000000000001,
+      "coverage_deg": 375.00000000000006,
+      "detail": "measured range of the slider's prismatic joint = 50.00 mm on joint 'slider_guide'; driver 'crank_pivot' covers 375.0 deg (target 50.0 \u00b1 1.0 mm)"
+    },
+    "trace": "docs/traces/eval_rerun2/slidercrank_stroke-full"
   }
 ]

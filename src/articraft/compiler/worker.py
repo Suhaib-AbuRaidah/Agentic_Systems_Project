@@ -692,6 +692,7 @@ def _merge_test_reports(authored_report: TestReport, baseline_report: TestReport
         metrics=(*authored_report.metrics, *baseline_report.metrics),
         artifacts=(*authored_report.artifacts, *baseline_report.artifacts),
         diagnostics=_ordered_unique([*authored_report.diagnostics, *baseline_report.diagnostics]),
+        notes=_ordered_unique([*authored_report.notes, *baseline_report.notes]),
     )
 
 

@@ -125,7 +125,7 @@ The GUI, the viewer and the end of every CLI run show the same verdict panel: th
 - [Failure matrix](docs/FAILURE_MATRIX.md): realistic failures, expected vs actual, with test ids
 - [Threat model](docs/THREAT_MODEL.md): what is untrusted, what is protected, and residual risk
 - [Results: FULL vs BASELINE](docs/RESULTS.md): three frozen tasks, same model and budget, judged by the same verifier
-- [Error analysis](docs/ERROR_ANALYSIS.md): why the FULL slider-crank run failed, the feedback fix, and a before/after rerun
+- [Error analysis](docs/ERROR_ANALYSIS.md): why the FULL slider-crank run failed, the feedback fix, the joint-contact rule, and two before/after reruns
 - [Smoke run trace](docs/traces/SMOKE_RUN.md): five compiles annotated, the difficult case with recovery
 - [Agent design](docs/agent.md), [SDK guide](docs/sdk.md), [Providers](docs/providers.md), [Simulation](docs/simulation.md), [Repository guide](AGENTS.md)
 

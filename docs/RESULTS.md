@@ -66,6 +66,35 @@ The agent now saw and fixed its real overlap in one round, but it still hit the 
 
 The frozen results table above is unchanged. Spend for this rerun: $0.060.
 
+## Rerun 2: slider-crank FULL after the joint-contact rule
+
+Rerun 1 failed only because touching faces at a joint counted as a collision. The agent's `expect_no_collision` checks now allow faces that only touch between two parts a joint connects directly. "Only touch" means an overlap at most 1 µm thick on average. Deeper overlap, and contact between unconnected parts, still fail. Details: [ERROR_ANALYSIS.md](ERROR_ANALYSIS.md#rerun-2-after-the-joint-contact-rule-2026-12-02).
+
+| slidercrank_stroke, FULL | Final check | Compiles | Feedback | Compactions | Tokens | Duration | Cost |
+|---|---|---|---|---|---|---|---|
+| Original (table above) | FAIL | 4 | 866 KB | 2 | 6.30 M | 870 s | $0.144 |
+| Rerun 1 (feedback fix) | FAIL | 4 | 6.8 KB | 0 | 3.26 M | 369 s | $0.060 |
+| Rerun 2 ([trace](traces/eval_rerun2/slidercrank_stroke-full/)) | **PASS** (stroke 50.00 mm) | 3 | 8.2 KB | 0 | 7.75 M | 1118 s | $0.120 |
+
+- Rerun 2's final design would fail 363 checks with the earlier verifier, all of them joint contact. Two of those contacts are zero-clearance cylinder fits whose meshed facets overlap by 0.5–0.7 µm on average.
+- Re-checked offline with the new rule, the six frozen runs keep their verdicts. Rerun 1 would now be "PASS – needs review" because of its own isolated-part allowances.
+
+The frozen results table above is unchanged. n = 1. Spend for this rerun: $0.120.
+
+## Fresh variant after fix
+
+A new slider-crank task, written into [benchmarks/variant_tasks.json](../benchmarks/variant_tasks.json) and committed before the run: crank 30 mm, rod 100 mm, stroke 60 ± 1 mm, no collisions. One FULL run with both fixes and the same settings and final check. Details: [ERROR_ANALYSIS.md](ERROR_ANALYSIS.md#fresh-variant-after-fix-2026-12-02).
+
+| slidercrank_variant, FULL | Final check | Compiles | Feedback | Compactions | Tokens | Duration | Cost |
+|---|---|---|---|---|---|---|---|
+| Fresh variant ([trace](traces/eval_variant/slidercrank_variant-full/)) | **FAIL** (repair cap) | 4 | 96 KB | 0 | 2.10 M | 254 s | $0.044 |
+
+- Compiles 1–3 failed on `KeyError`s: the agent guessed the solver's result file layout wrong in its own tests.
+- Compile 4 found two real overlaps: the guide rail 9 mm into the carriage shoe, and the crank spindle through the rod. The cap then stopped the run.
+- Compile 4's feedback was 95 KB, because the agent put the pose number in the middle of its check names, where the merge did not look. The merge now finds the number anywhere in the name; re-rendered offline, compile 4 drops to 4.4 KB.
+
+n = 1. Spend for this run: $0.044.
+
 ## How to reproduce
 
 ```shell

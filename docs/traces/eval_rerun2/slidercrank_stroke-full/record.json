@@ -1,0 +1,20 @@
+{
+  "run_id": "20261202-093713-an-inline-slider-crank-mechanism-crank-25-mm-dri",
+  "status": "success",
+  "attempts": 3,
+  "error": "",
+  "result": "result/usdz/0002.usdz",
+  "cost": 0.12000812,
+  "token_usage": {
+    "cached_input_tokens": 7540305,
+    "input_tokens": 7698310,
+    "output_tokens": 49719,
+    "cache_write_tokens": 157804,
+    "total_tokens": 7748029
+  },
+  "duration": 1118.469,
+  "repair_rounds": 2,
+  "needs_review": false,
+  "review_reasons": [],
+  "model": "gpt-6-luna"
+}

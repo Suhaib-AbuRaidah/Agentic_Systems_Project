@@ -71,6 +71,15 @@ uv run pytest -q -m 'not live and not volume'  # no credentials needed
 `live-tests.yml` runs real model calls weekly and through `workflow_dispatch`
 using the `OPENAI_API_KEY` repository secret.
 
+The offline suite includes a verdict regression gate,
+`test_verdict_regression.py`. It recompiles every committed run under
+`docs/demo_runs/` with the current FULL verifier (no API calls) and compares the
+verdict, review reasons and failing checks with
+`tests/fixtures/expected_verdicts.json`. A pull request that changes a verdict
+on purpose regenerates the fixture with
+`uv run python tests/test_verdict_regression.py --write` and explains each
+change in its description.
+
 The `dist` job also builds the sdist/wheel on 3.11 and 3.12, runs
 `twine check`, installs the wheel into a clean venv, and smoke-tests the
 compile worker against `examples/mesh_knob` -- the distribution, not just
