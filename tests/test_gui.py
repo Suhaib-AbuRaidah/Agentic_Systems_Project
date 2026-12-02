@@ -300,3 +300,67 @@ def test_gui_cli_entry_uses_existing_settings(
     assert calls == [(settings, {"output_dir": tmp_path})]
     assert app._app_args(["gui"]) == ["gui"]
     assert app._app_args(["a hinge"]) == ["generate", "a hinge"]
+
+
+def test_verdict_panel_shows_the_selected_runs_verdict(window: MainWindow, tmp_path: Path) -> None:
+    runs = tmp_path  # the window fixture lists runs from tmp_path
+    records = {
+        "20261201-100000-pass": Record(status="success", needs_review=False, model="gpt-6-luna"),
+        "20261201-100100-review": Record(
+            status="success",
+            needs_review=True,
+            review_reasons=["verifier diagnostic: Cycle overlap at cycle state 4"],
+        ),
+        "20261201-100200-fail": Record(status="error", error="agent hit max turns limit"),
+    }
+    for name, record in records.items():
+        record.save(runs / name / "record.json")
+    window.refresh_history()
+
+    shown = {}
+    for row in range(window.history.count()):
+        window.history.setCurrentRow(row)
+        panel = window.verdict_panel
+        name = window.history.item(row).toolTip()
+        shown[name] = (panel.isVisibleTo(window), panel.badge.text(), panel.badge.property("level"))
+        if name.endswith("review"):
+            assert "Parts collide at 1 pose in the cycle." in panel.reasons.text()
+        if name.endswith("pass"):
+            assert "Model gpt-6-luna" in panel.facts.text()
+
+    assert shown["20261201-100000-pass"] == (True, "PASS", "pass")
+    assert shown["20261201-100100-review"][1:] == ("PASS – needs review", "review")  # noqa: RUF001
+    assert shown["20261201-100200-fail"][1:] == ("FAIL", "fail")
+    window.show_current()
+    assert not window.verdict_panel.isVisibleTo(window)
+
+
+def test_history_groups_runs_in_subfolders(window: MainWindow, tmp_path: Path) -> None:
+    from articraft.gui_runtime import run_history
+
+    Record(status="success", needs_review=False).save(tmp_path / "top-run" / "record.json")
+    Record(status="error", error="x").save(tmp_path / "eval" / "full" / "a-run" / "record.json")
+    original = tmp_path / "eval" / "check" / "b-run" / "original" / "record.json"
+    Record(status="success", needs_review=False, cost=0.043, duration=329.0).save(original)
+    Record(status="success", needs_review=True, recheck_of="original").save(
+        tmp_path / "eval" / "check" / "b-run" / "record.json"
+    )
+
+    # A run's own subfolders (workspace, a re-check's original) are never listed.
+    assert [(group, path.name) for group, path, _ in run_history(tmp_path)] == [
+        ("", "top-run"),
+        ("eval/check", "b-run"),
+        ("eval/full", "a-run"),
+    ]
+    window.refresh_history()
+    labels = [window.history.item(row).text() for row in range(window.history.count())]
+    assert "eval / check" in labels and "eval / full" in labels
+
+    # Selecting the re-check copy shows the original run's cost and time.
+    for row in range(window.history.count()):
+        if window.history.item(row).toolTip() == "b-run":
+            window.history.setCurrentRow(row)
+    assert window.cost.text() == "$0.043"
+    assert window.elapsed.text() == "329.0s"
+    assert window.verdict_panel.note.isVisibleTo(window)
+    assert "Re-checked offline by the full verifier" in window.verdict_panel.note.text()

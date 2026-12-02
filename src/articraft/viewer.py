@@ -28,6 +28,7 @@ from articraft.sdk.assembly import (
 from articraft.sdk.errors import LoopClosureError, ValidationError
 from articraft.sdk.frames import JointFrame
 from articraft.sdk.physics import PhysicsScene
+from articraft.verdict import read_verdict
 
 
 @dataclass(frozen=True)
@@ -35,9 +36,10 @@ class ViewerRun:
     versions: tuple[dict[str, object], ...]
     files: dict[str, Path]
     trajectories: dict[str, Path] = field(default_factory=dict)
+    verdict: dict[str, object] | None = None
 
     def bootstrap(self) -> dict[str, object]:
-        return {"versions": self.versions}
+        return {"versions": self.versions, "verdict": self.verdict}
 
 
 def load_viewer_run(run_dir: Path | str) -> ViewerRun:
@@ -68,7 +70,8 @@ def load_viewer_run(run_dir: Path | str) -> ViewerRun:
             continue
         trajectories[path.stem] = trajectory
         version["end_effector_trajectory_url"] = f"/api/trajectories/{path.stem}"
-    return ViewerRun(versions=versions, files=files, trajectories=trajectories)
+    verdict = read_verdict(run_dir).to_dict()
+    return ViewerRun(versions=versions, files=files, trajectories=trajectories, verdict=verdict)
 
 
 def _read_trajectory(run_dir: Path, usdz: Path) -> dict[str, object]:

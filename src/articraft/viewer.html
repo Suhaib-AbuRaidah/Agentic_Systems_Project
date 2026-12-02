@@ -55,6 +55,13 @@
     .option[aria-checked=true] .switch { background:var(--blue); }
     .option[aria-checked=true] .switch::after { transform:translateX(11px); }
     .camera { position:fixed; z-index:10; left:50%; bottom:12px; width:32px; height:32px; margin-left:-16px; border:1px solid rgba(255,255,255,.72); border-radius:50%; background:var(--glass); box-shadow:0 8px 24px rgba(29,38,52,.12); backdrop-filter:blur(20px); cursor:pointer; }
+    .verdict { left:184px; top:12px; width:min(540px,calc(100vw - 500px)); padding:12px 15px 11px; }
+    .verdict[hidden] { display:none; }
+    .badge { display:inline-block; padding:6px 13px; border-radius:10px; color:#fff; font-size:15px; font-weight:700; letter-spacing:.01em; }
+    .badge.pass { background:#2f8a55; } .badge.review { background:#e0a526; color:#241904; } .badge.fail { background:#c8443a; } .badge.unknown { background:#6b7684; }
+    .reasons { margin:9px 0 0; padding-left:17px; font-size:11.5px; line-height:1.5; }
+    .facts { margin-top:8px; color:var(--muted); font-size:10px; line-height:1.5; }
+    .note { margin-top:4px; color:var(--muted); font-size:10px; font-style:italic; }
     @media(max-width:800px) { .versions,.view-options{width:140px}.parts{right:262px;width:130px}.joints{width:250px} }
     @media(prefers-reduced-motion:reduce) { * { transition:none!important; } }
   </style>
@@ -64,6 +71,7 @@
   <main>
     <div id="scene" aria-label="3D model viewer"></div>
     <div id="status" role="status">Loading</div>
+    <aside id="verdict" class="verdict glass" aria-label="Verdict" hidden></aside>
     <aside class="versions glass"><h1>Versions</h1><nav id="versions" aria-label="USDZ versions"></nav></aside>
     <aside class="parts glass" aria-label="Parts" hidden><div id="parts"></div></aside>
     <aside class="joints glass"><div class="joints-head"><h2>Joints</h2><button id="pose-reset" class="reset">Reset</button></div><div id="tree"></div></aside>
@@ -99,6 +107,7 @@
     new ResizeObserver(()=>{const el=renderer.domElement.parentElement;renderer.setSize(el.clientWidth,el.clientHeight,false);camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();}).observe(document.querySelector("#scene"));
     renderer.setAnimationLoop(time=>{if(state.playingTrajectory)animateTrajectory((time-state.trajectoryStartedAt)/1000);else if(state.previewMotion)animateMotion((time-state.previewStartedAt)/1000);else if(state.playingSimulation)animateSimulation((time-state.simulationStartedAt)/1000);controls.update();renderer.render(scene,camera);});
     const esc=value=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
+    function renderVerdict(){const verdict=state.data.verdict,panel=document.querySelector("#verdict");if(!verdict)return;const reasons=(verdict.reasons??[]).map(reason=>`<li>${esc(reason)}</li>`).join("");panel.innerHTML=`<span class="badge ${esc(verdict.level)}">${esc(verdict.label)}</span>${reasons?`<ul class="reasons">${reasons}</ul>`:""}<div class="facts">${esc(verdict.facts)}</div>${verdict.note?`<div class="note">${esc(verdict.note)} · original run: ${esc(verdict.original_run)}</div>`:""}`;panel.hidden=false;}
     const materials=mesh=>Array.isArray(mesh.material)?mesh.material:[mesh.material];
     const format=(joint,value)=>joint.type==="prismatic"?`${value.toFixed(3)}m`:`${THREE.MathUtils.radToDeg(value).toFixed(1)}°`;
 
@@ -288,7 +297,7 @@
     function status(text){document.querySelector("#status").textContent=text;}
 
     document.querySelector("#pose-reset").addEventListener("click",reset);document.querySelector("#camera-reset").addEventListener("click",fit);document.querySelector("#part-colors").addEventListener("click",()=>setPartColors(!state.partColors));document.querySelector("#preview-motion").addEventListener("click",()=>setPreviewMotion(!state.previewMotion));document.querySelector("#play-simulation").addEventListener("click",()=>setPlayingSimulation(!state.playingSimulation));document.querySelector("#show-trajectory").addEventListener("click",()=>setShowTrajectory(!state.showTrajectory));document.querySelector("#play-trajectory").addEventListener("click",()=>setPlayingTrajectory(!state.playingTrajectory));syncOptions();
-    try{state.data=await fetch("/api/bootstrap").then(response=>{if(!response.ok)throw new Error(response.statusText);return response.json();});state.version=state.data.versions[0];renderVersions();await load(state.version);}catch(error){console.error(error);status("Could not load this run");}
+    try{state.data=await fetch("/api/bootstrap").then(response=>{if(!response.ok)throw new Error(response.statusText);return response.json();});renderVerdict();state.version=state.data.versions[0];renderVersions();await load(state.version);}catch(error){console.error(error);status("Could not load this run");}
   </script>
 </body>
 </html>

@@ -17,6 +17,7 @@ import pytest
 from build123d import Box
 
 from articraft import package_dir, viewer
+from articraft.agent.record import Record
 from articraft.sdk import (
     JointAxis,
     JointDOF,
@@ -620,3 +621,20 @@ assert.equal(state.tcpMarker.visible, true);
 """
     )
     subprocess.run([node, "--input-type=module", "-"], input=script, text=True, check=True)
+
+
+def test_viewer_bootstrap_carries_the_run_verdict(tmp_path) -> None:
+    run_dir = tmp_path / "run-verdict"
+    export_assembly(_revolute_model(), run_dir / "result")
+    no_record = load_viewer_run(run_dir).bootstrap()["verdict"]
+    assert isinstance(no_record, dict)
+    assert no_record["label"] == "UNKNOWN"
+
+    Record(status="error", error="agent hit max turns limit").save(run_dir / "record.json")
+    verdict = cast(dict[str, Any], load_viewer_run(run_dir).bootstrap()["verdict"])
+
+    assert (verdict["label"], verdict["level"]) == ("FAIL", "fail")
+    assert verdict["reasons"] == ["Ran out of turns before finishing."]
+    page = (package_dir / "viewer.html").read_text(encoding="utf-8")
+    assert 'id="verdict"' in page
+    assert "renderVerdict()" in page

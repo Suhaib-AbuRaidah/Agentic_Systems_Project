@@ -299,7 +299,7 @@ class Agent:
             cost_cap = self.config.max_cost_usd
             if cost_cap is not None and cost > cost_cap:
                 termination_error = (
-                    f"cost cap reached: the run spent ${cost:.4f}, over the "
+                    f"cost cap reached: the run spent ${cost:.3f}, over the "
                     f"${cost_cap:.2f} limit (ARTICRAFT_MAX_COST_USD)"
                 )
                 stopped_at_limit = True
@@ -361,6 +361,7 @@ class Agent:
         workspace_is_compiled = _latest_workspace_is_compiled(context)
         record = Record.load(record_path)
         record.duration = round(time.perf_counter() - started, 3)
+        record.model = str(model_name or "")
         record.repair_rounds = self._repair_rounds
         record.needs_review = False
         record.review_reasons = []

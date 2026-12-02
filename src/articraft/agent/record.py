@@ -20,7 +20,10 @@ class Record:
     repair_rounds: int = 0
     needs_review: bool = False
     review_reasons: list[str] = field(default_factory=list)
+    model: str = ""
     source_run_id: str = ""
+    # A re-check copy points at the original agent run (path relative to this run).
+    recheck_of: str = ""
 
     @property
     def verdict(self) -> str:
@@ -29,8 +32,9 @@ class Record:
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
-        if not self.source_run_id:
-            del data["source_run_id"]
+        for optional in ("source_run_id", "recheck_of"):
+            if not data[optional]:
+                del data[optional]
         return data
 
     @classmethod
