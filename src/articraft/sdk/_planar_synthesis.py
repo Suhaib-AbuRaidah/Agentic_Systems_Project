@@ -127,6 +127,7 @@ import math
 import sys
 import time
 from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
@@ -215,6 +216,8 @@ class Variable:
     def path(self) -> str:
         if self.key[0] == "transmission":
             return ".".join(("transmissions", *self.key[1:]))
+        if self.key[0] == "pitch_radius":
+            return f"pitch_radii.{self.key[1]}"
         kind, body, feature, axis = self.key
         return f"bodies.{body}.{kind}s.{feature}.{axis}"
 
@@ -223,13 +226,33 @@ def transmission_value(value: float | dict) -> float:
     return float(value["value"] if isinstance(value, dict) else value)
 
 
-def transmission_parameters(transmission: dict, design: dict | None = None) -> tuple[Any, Any, Any]:
+def transmission_scalar(raw: Any, path: str, *, sign: int = 0) -> float | dict:
+    """Normalize a fixed scalar or an initial value with design bounds."""
+    value = raw.get("value") if isinstance(raw, dict) else raw
+    if not isinstance(value, int | float) or isinstance(value, bool) or not math.isfinite(value):
+        raise SpecificationError(f"{path} needs a finite numeric value")
+    if sign and sign * value <= 0:
+        raise SpecificationError(f"{path} must be {'positive' if sign > 0 else 'negative'}")
+    if isinstance(raw, dict):
+        lo, hi = as_float_list(raw.get("bounds"), 2, f"{path}.bounds")
+        if not lo < hi or not lo <= value <= hi or (sign and min(sign * lo, sign * hi) <= 0):
+            raise SpecificationError(f"{path} has invalid bounds")
+        return {"value": float(value), "bounds": [lo, hi]}
+    return float(value)
+
+
+def transmission_parameters(
+    transmission: dict, design: dict | None = None, pitch_radii: dict | None = None
+) -> tuple[Any, Any, Any]:
     """Return the signed ratio, coordinate intercept and required normal separation."""
     design = {} if design is None else design
 
     def parameter(name: str) -> Any:
-        key = ("transmission", transmission["id"], name)
-        return design.get(key, transmission_value(transmission[name]))
+        value = transmission[name]
+        if isinstance(value, str):
+            assert pitch_radii is not None
+            return design.get(("pitch_radius", value), transmission_value(pitch_radii[value]))
+        return design.get(("transmission", transmission["id"], name), transmission_value(value))
 
     if transmission["type"] == "gear":
         ra, rb = parameter("pitch_radius_a"), parameter("pitch_radius_b")
@@ -247,7 +270,7 @@ class PlanarModel:
         self.original = copy.deepcopy(specification)
         self.spec = copy.deepcopy(specification)
         self.design_options = self.spec.get("design", {})
-        self.options = self.spec.get("options", {})
+        self.options = self.spec.setdefault("options", {})
         self.bodies: dict[str, dict] = {}
         self.joints: dict[str, dict] = {}
         self.transmissions: dict[str, dict] = {}
@@ -297,6 +320,11 @@ class PlanarModel:
         if not self.joints:
             raise SpecificationError("At least one joint is required")
         self._check_graph_connected()
+        self.pitch_radii = self.spec.get("pitch_radii", {})
+        if not isinstance(self.pitch_radii, dict):
+            raise SpecificationError("pitch_radii must be an object")
+        for name, raw in self.pitch_radii.items():
+            self.pitch_radii[name] = transmission_scalar(raw, f"pitch_radii.{name}", sign=1)
         self._read_transmissions()
 
         self.target_records = copy.deepcopy(self.spec.get("targets", []))
@@ -370,11 +398,19 @@ class PlanarModel:
                 raise SpecificationError("Driver without values must specify monotonic direction")
         self.geometry_constraints = copy.deepcopy(self.spec.get("geometry_constraints", []))
         for gc in self.geometry_constraints:
-            if gc.get("type") != "distance":
-                raise SpecificationError("Only geometry constraint type=distance is supported")
             bid = gc.get("body")
             if bid not in self.bodies:
                 raise SpecificationError(f"Unknown geometry constraint body: {bid}")
+            if gc.get("type") == "frame_position":
+                frame = gc.get("frame")
+                if not isinstance(frame, str) or frame not in self.bodies[bid]["frames"]:
+                    raise SpecificationError(f"Unknown geometry frame: {bid}.{frame}")
+                gc["xy"] = as_float_list(gc.get("xy"), 2, f"Frame position {bid}.{frame}")
+                continue
+            if gc.get("type") != "distance":
+                raise SpecificationError(
+                    "Geometry constraint type must be distance or frame_position"
+                )
             for side in ("a", "b"):
                 ref = gc.get(side)
                 if (
@@ -398,7 +434,9 @@ class PlanarModel:
             mean_target_scale(self.spec),
             max(
                 (
-                    transmission_value(t[name])
+                    transmission_value(
+                        self.pitch_radii[t[name]] if isinstance(t[name], str) else t[name]
+                    )
                     for t in self.transmissions.values()
                     for name in TRANSMISSION_RADII[t["type"]]
                 ),
@@ -445,23 +483,33 @@ class PlanarModel:
                 if parameter not in record:
                     raise SpecificationError(f"{path} is required")
                 raw = record[parameter]
-                value = raw.get("value") if isinstance(raw, dict) else raw
-                if (
-                    not isinstance(value, int | float)
-                    or isinstance(value, bool)
-                    or not math.isfinite(value)
-                ):
-                    raise SpecificationError(f"{path} needs a finite numeric value")
-                if parameter in radii and value <= 0:
-                    raise SpecificationError(f"{path} must be positive")
-                if isinstance(raw, dict):
-                    lo, hi = as_float_list(raw.get("bounds"), 2, f"{path}.bounds")
-                    if not lo < hi or not lo <= value <= hi or (parameter in radii and lo <= 0):
-                        raise SpecificationError(f"{path} has invalid bounds")
-                    record[parameter] = {"value": float(value), "bounds": [lo, hi]}
-                else:
-                    record[parameter] = float(value)
+                if parameter in radii and isinstance(raw, str):
+                    if raw not in self.pitch_radii:
+                        raise SpecificationError(f"{path} references unknown pitch radius {raw!r}")
+                    continue
+                record[parameter] = transmission_scalar(raw, path, sign=int(parameter in radii))
+            if kind == "gear":
+                for limit in ("ratio_bounds", "shaft_spacing_bounds"):
+                    if limit in record:
+                        lo, hi = as_float_list(record[limit], 2, f"Transmission {name}.{limit}")
+                        if lo > hi or (hi >= 0 if limit == "ratio_bounds" else lo <= 0):
+                            raise SpecificationError(
+                                f"Transmission {name}.{limit} has invalid bounds"
+                            )
+                        record[limit] = [lo, hi]
             self.transmissions[name] = record
+
+    def _gear_design_limits(self, design: dict) -> Iterator[tuple[str, Any, list[float]]]:
+        for transmission in self.transmissions.values():
+            if transmission["type"] != "gear" or (
+                "ratio_bounds" not in transmission and "shaft_spacing_bounds" not in transmission
+            ):
+                continue
+            ratio, _, spacing = transmission_parameters(transmission, design, self.pitch_radii)
+            if "ratio_bounds" in transmission:
+                yield "ratio", ratio, transmission["ratio_bounds"]
+            if "shaft_spacing_bounds" in transmission:
+                yield "shaft_spacing", spacing, transmission["shaft_spacing_bounds"]
 
     def _check_graph_connected(self):
         edges = {b: [] for b in self.bodies}
@@ -537,18 +585,26 @@ class PlanarModel:
                         if not lo < hi or not lo <= p <= hi:
                             raise SpecificationError(f"Invalid bounds for {bid}.{feature}.{axis}")
                         self.variables.append(Variable((kind, bid, feature, axis), p, lo, hi))
+        used_radii = set()
         for name, record in self.transmissions.items():
             for parameter in (
                 *TRANSMISSION_RADII[record["type"]],
                 *TRANSMISSION_DEFAULTS[record["type"]],
             ):
                 value = record[parameter]
+                if isinstance(value, str):
+                    used_radii.add(value)
                 if isinstance(value, dict):
                     self.variables.append(
                         Variable(
                             ("transmission", name, parameter), value["value"], *value["bounds"]
                         )
                     )
+        for name, value in self.pitch_radii.items():
+            if name in used_radii and isinstance(value, dict):
+                self.variables.append(
+                    Variable(("pitch_radius", name), value["value"], *value["bounds"])
+                )
 
     def updated_spec(self, values):
         out = copy.deepcopy(self.spec)
@@ -558,6 +614,8 @@ class PlanarModel:
             if var.key[0] == "transmission":
                 _, name, parameter = var.key
                 transmissions[name][parameter]["value"] = float(v)
+            elif var.key[0] == "pitch_radius":
+                out["pitch_radii"][var.key[1]]["value"] = float(v)
             else:
                 kind, body, feature, axis = var.key
                 container = byid[body]["frames" if kind == "frame" else "points"]
@@ -566,6 +624,14 @@ class PlanarModel:
 
     def design_mapping(self, values):
         return {v.key: float(x) for v, x in zip(self.variables, values, strict=False)}
+
+    def _geometry_xy(self, body: str, ref: list[str], design: dict) -> list[Any]:
+        kind, name = ref
+        features, field = ("frames", "pose") if kind == "frame" else ("points", "xy")
+        original = self.bodies[body][features][name][field]
+        return [
+            design.get((kind, body, name, axis), original[i]) for i, axis in enumerate(("x", "y"))
+        ]
 
     def position_and_angle(self, body, feature, kind, q_body, design_values, symbolic=False):
         b = self.bodies[body]
@@ -631,7 +697,7 @@ class PlanarModel:
         qa = self.joint_coordinate(a, Q, k, design, symbolic)
         qb = self.joint_coordinate(b, Q, k, design, symbolic)
         moving_geometry = self._transmission_has_moving_geometry(transmission)
-        ratio, intercept, expected = transmission_parameters(transmission, design)
+        ratio, intercept, expected = transmission_parameters(transmission, design, self.pitch_radii)
 
         def support_frame(joint: dict) -> tuple[Any, Any]:
             body, frame = joint["a"]
@@ -806,6 +872,11 @@ class PlanarModel:
             for i, v in enumerate(self.variables):
                 opti.subject_to(opti.bounded(v.lower, d[i], v.upper))
             opti.set_initial(d, d0)
+        for kind, value, (lo, hi) in self._gear_design_limits(design):
+            if not ca.MX(value).is_constant():
+                scale = 1.0 if kind == "ratio" else L
+                band = transmission_angle_band if kind == "ratio" else transmission_length_band
+                opti.subject_to(opti.bounded(lo / scale - band, value / scale, hi / scale + band))
         for k in range(K):
             opti.set_initial(Q[k], initial_Q[k].tolist())
         # Do not allow independent samples to jump between equivalent 2π
@@ -827,21 +898,26 @@ class PlanarModel:
         # Shared body-local geometry limits, independent of time or topology.
         for gc in self.geometry_constraints:
             bid = gc["body"]
+            if gc["type"] == "frame_position":
+                frame = gc["frame"]
+                actual = self._geometry_xy(bid, ["frame", frame], design)
+                for axis, value, desired in zip(("x", "y"), actual, gc["xy"], strict=True):
+                    if ("frame", bid, frame, axis) in design:
+                        error = (value - desired) / L
+                        opti.subject_to(
+                            opti.bounded(-transmission_length_band, error, transmission_length_band)
+                        )
+                    elif not math.isclose(value, desired, abs_tol=1e-12, rel_tol=0):
+                        raise SpecificationError(
+                            f"Fixed frame {bid}.{frame}.{axis} differs from its required position {desired:g}"
+                        )
+                continue
             a = gc["a"]
             b = gc["b"]
-            va = self.bodies[bid]["frames" if a[0] == "frame" else "points"][a[1]]
-            vb = self.bodies[bid]["frames" if b[0] == "frame" else "points"][b[1]]
-
-            def geom_xy(ref, feature, bid=bid):
-                key = "pose" if ref[0] == "frame" else "xy"
-                return ca.vertcat(
-                    *[
-                        design.get((ref[0], bid, ref[1], axis), feature[key][i])
-                        for i, axis in enumerate(("x", "y"))
-                    ]
-                )
-
-            delta = (geom_xy(a, va) - geom_xy(b, vb)) / L
+            delta = (
+                ca.vertcat(*self._geometry_xy(bid, a, design))
+                - ca.vertcat(*self._geometry_xy(bid, b, design))
+            ) / L
             dist2 = ca.DM(0) if tuple(a) == tuple(b) else ca.dot(delta, delta)
             lo = float(gc.get("min", 0))
             hi = float(gc.get("max", math.inf))
@@ -1099,23 +1175,17 @@ class PlanarModel:
         mobility -= sum(
             1 + self._transmission_has_moving_geometry(t) for t in self.transmissions.values()
         )
-        # Validate actual optimized body-local distances, not merely IPOPT status.
+        # Validate the optimized body-local geometry.
         geom_violation = 0.0
         for gc in self.geometry_constraints:
-            points = []
-            for ref in (gc["a"], gc["b"]):
-                kind, name = ref
-                feature = self.bodies[gc["body"]]["frames" if kind == "frame" else "points"][name]
-                key = "pose" if kind == "frame" else "xy"
-                p = np.array(
-                    [
-                        design.get((kind, gc["body"], name, axis), feature[key][i])
-                        for i, axis in enumerate(("x", "y"))
-                    ],
-                    dtype=float,
-                )
-                points.append(p)
-            dist = float(np.linalg.norm(points[0] - points[1]))
+            if gc["type"] == "frame_position":
+                actual = self._geometry_xy(gc["body"], ["frame", gc["frame"]], design)
+                geom_violation = max(geom_violation, math.dist(actual, gc["xy"]))
+                continue
+            dist = math.dist(
+                self._geometry_xy(gc["body"], gc["a"], design),
+                self._geometry_xy(gc["body"], gc["b"], design),
+            )
             geom_violation = max(
                 geom_violation,
                 float(gc.get("min", 0)) - dist,
@@ -1155,6 +1225,11 @@ class PlanarModel:
                 transmission_max_angle_radians=maxv("transmission_angle"),
                 transmission_geometry_max_length_units=maxv("transmission_geometry"),
             )
+        design_violations = {}
+        for kind, value, (lo, hi) in self._gear_design_limits(design):
+            design_violations[kind] = max(design_violations.get(kind, 0.0), lo - value, value - hi)
+        if design_violations:
+            validation["gear_design_bound_violations"] = design_violations
         if mobility != 1:
             validation["warnings"].append(
                 f"Generic planar Grübler count is {mobility} (not 1). Multiple driven degrees of freedom may be intentional; numeric rank is also reported."
@@ -1424,6 +1499,13 @@ class PlanarModel:
         ) <= float(self.options.get("closure_tolerance", 0.001)) and validation.get(
             "transmission_max_angle_radians", 0.0
         ) <= float(self.options.get("angular_closure_tolerance", 0.001))
+        gear_bound_errors = validation.get("gear_design_bound_violations", {})
+        transmission_ok = (
+            transmission_ok
+            and gear_bound_errors.get("ratio", 0.0) <= 1e-7
+            and gear_bound_errors.get("shaft_spacing", 0.0)
+            <= float(self.options.get("closure_tolerance", 0.001))
+        )
         driver_ok = (
             validation["driver_max_length_units"]
             <= float(self.options.get("driver_tolerance", 0.001))
@@ -1718,7 +1800,10 @@ def schema() -> dict:
                 "uniqueItems": True,
                 "description": f"Ordered joint IDs of types {', '.join(TRANSMISSION_JOINT_TYPES[kind])}.",
             },
-            **{name: {"$ref": "#/$defs/positive_parameter"} for name in radii},
+            **{
+                name: {"oneOf": [{"$ref": "#/$defs/positive_parameter"}, {"type": "string"}]}
+                for name in radii
+            },
             **{
                 name: {"$ref": "#/$defs/transmission_parameter", "default": default}
                 for name, default in TRANSMISSION_DEFAULTS[kind].items()
@@ -1726,6 +1811,9 @@ def schema() -> dict:
         }
         if kind == "rack_and_pinion":
             properties["side"] = {"enum": [-1, 1], "default": 1}
+        else:
+            for name in ("ratio_bounds", "shaft_spacing_bounds"):
+                properties[name] = {"$ref": "#/$defs/point2"}
         transmissions.append(
             {
                 "type": "object",
@@ -1758,6 +1846,10 @@ def schema() -> dict:
         "required": ["bodies", "joints"],
         "anyOf": [{"required": ["targets"]}, {"required": ["drivers"]}],
         "properties": {
+            "pitch_radii": {
+                "type": "object",
+                "additionalProperties": {"$ref": "#/$defs/positive_parameter"},
+            },
             "units": {
                 "type": "string",
                 "description": "Informational length units; use consistent lengths across input.",
@@ -1846,17 +1938,28 @@ def schema() -> dict:
                 "type": "array",
                 "items": {
                     "type": "object",
-                    "required": ["type", "body", "a", "b"],
+                    "required": ["type", "body"],
                     "properties": {
-                        "type": {"const": "distance"},
+                        "type": {"enum": ["distance", "frame_position"]},
                         "body": {"type": "string"},
+                        "frame": {"type": "string"},
+                        "xy": {"$ref": "#/$defs/point2"},
                         "a": {"$ref": "#/$defs/feature_ref"},
                         "b": {"$ref": "#/$defs/feature_ref"},
                         "min": {"type": "number", "minimum": 0},
                         "max": {"type": "number", "minimum": 0},
                     },
-                    "anyOf": [{"required": ["min"]}, {"required": ["max"]}],
+                    "if": {"properties": {"type": {"const": "frame_position"}}},
+                    "then": {"required": ["frame", "xy"]},
+                    "else": {
+                        "required": ["a", "b"],
+                        "anyOf": [{"required": ["min"]}, {"required": ["max"]}],
+                    },
                 },
+            },
+            "cams": {
+                "type": "array",
+                "description": "Prepared CAM declarations for pose sampling.",
             },
             "drivers": {
                 "type": "array",

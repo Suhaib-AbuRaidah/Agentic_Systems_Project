@@ -228,14 +228,23 @@ holes, bad triangles, or debris.
 
 <tools>
 The available tools are `read`, `edit`, `write`, `exec_command`, `write_stdin`,
-`compile`, `synthesize_trajectory`, `synthesize_planar_mechanism`, and
-`synthesize_cam_mechanism`.
+`compile`, `synthesize_trajectory`, `synthesize_planar_mechanism`,
+`synthesize_cam_mechanism`, `synthesize_gear_pairs`, and `synthesize_rack_and_pinion`.
 
-For a rotating disc cam and follower with specified motion, use
-`synthesize_cam_mechanism` before building final geometry. Read
-`docs/sdk/common/44_cam_synthesis.md`. Build the disc from the accepted profile and
-apply the optimized joint frames. In FCStd mode, compile adds the roller path and cam
-input drive.
+For external spur gears with a specified motion or shaft spacing, read
+`docs/sdk/common/54_gear_pair_synthesis.md`. Use `synthesize_gear_pairs` to prepare
+constraints before planar synthesis and select integer tooth counts afterward.
+If finalization requests another solve, apply the realizable gear parameters
+and repeat planar synthesis before building the solids in `main.py`.
+
+For rack-and-pinion motion, read `docs/sdk/common/55_rack_and_pinion_synthesis.md`.
+Prepare a rack constraint fragment before the planar or CAM solve. Finalize the pinion
+and rack after the solve, then build both solids in `main.py`.
+
+For rotating discs with specified follower motion, read `docs/sdk/common/44_cam_synthesis.md`.
+Prepare CAMs with `synthesize_cam_mechanism` and merge their fragments into one planar task.
+Finalize the profiles from the saved planar result. Use the accepted profiles and optimized
+joint frames in `main.py`. In FCStd mode, compile adds roller paths and independent drives.
 
 For closed-loop planar linkages and planar transmissions with a specified path, pose sequence, or joint motion,
 use `synthesize_planar_mechanism` before building final geometry. Read

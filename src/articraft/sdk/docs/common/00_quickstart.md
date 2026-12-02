@@ -1,7 +1,6 @@
 # SDK quickstart
 
-Use meters for lengths and radians for angles. Build123d rotations are the only exception.
-They use degrees.
+Use meters and radians. Build123d rotations use degrees.
 
 A `RigidBody` contains named shapes that always move together. A shape can be a
 `build123d.Shape` or `MeshGeometry`.
@@ -75,7 +74,7 @@ In auto mode, advanced mates select FCStd and Chrono. Conventional assemblies us
 
 ## Read the applicable reference
 
-Read only the reference that applies to your next task:
+Read the reference for your next task.
 
 - Read `docs/sdk/common/10_errors.md` for errors and validation.
 - Read `docs/sdk/common/20_core_types.md` for shared units and types.
@@ -85,13 +84,15 @@ Read only the reference that applies to your next task:
 - Read `docs/sdk/common/38_simulation_settings.md` for gravity and initial motion.
 - Read `docs/sdk/common/40_testing.md` for checks and geometry inspection.
 - For open-chain end-effector trajectories, read `docs/sdk/common/42_trajectory_synthesis.md`.
-- For specified motion in a planar closed loop, read `docs/sdk/common/43_planar_synthesis.md`.
-- For a rotating disc cam with prescribed follower motion, read `docs/sdk/common/44_cam_synthesis.md`.
+- Planar linkages use `docs/sdk/common/43_planar_synthesis.md`.
+- Disc cams use `docs/sdk/common/44_cam_synthesis.md`.
 - Visual views and report artifacts: `docs/sdk/common/45_visual_evidence.md`.
 - Read `docs/sdk/common/50_usdz_export.md` for USDZ output.
 - Read `docs/sdk/common/51_freecad_export.md` to select FCStd explicitly.
 - Read `docs/sdk/common/52_chrono_kinematics.md` to solve an exported FCStd.
-- For spur gears and racks, read `docs/sdk/common/53_gear_geometry.md`.
+- Gear and rack geometry uses `docs/sdk/common/53_gear_geometry.md`.
+- Spur pair sizing uses `docs/sdk/common/54_gear_pair_synthesis.md`.
+- Rack sizing uses `docs/sdk/common/55_rack_and_pinion_synthesis.md`.
 - Read `docs/sdk/mesh/00_mesh_geometry.md` for mesh editing and solid builders.
 - Read `docs/sdk/mesh/10_profiles.md` for profiles and curve samples.
 - Read `docs/sdk/mesh/20_wires_and_sweeps.md` for wires, pipes, and sweeps.

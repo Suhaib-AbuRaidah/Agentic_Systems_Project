@@ -51,8 +51,14 @@ def run_tests():
 """
 
 
-@pytest.mark.parametrize("native", [False, True])
-def test_cam_tool_builds_and_compiles_saved_motion(tmp_path: Path, native: bool) -> None:
+@pytest.mark.parametrize(
+    ("native", "prepared"),
+    [(False, False), (True, False), (False, True)],
+    ids=["standalone-usdz", "standalone-fcstd", "external-planar"],
+)
+def test_cam_tool_builds_and_compiles_saved_motion(
+    tmp_path: Path, native: bool, prepared: bool
+) -> None:
     if native and not all(
         (Path(sys.prefix) / "opt" / f"articraft-{name}" / "bin/python").is_file()
         for name in ("freecad", "chrono")
@@ -78,11 +84,55 @@ def test_cam_tool_builds_and_compiles_saved_motion(tmp_path: Path, native: bool)
             "max": 10,
         }
     ]
-    task.write_text(json.dumps(spec))
     context = ToolContext(env, run_dir, workspace)
-    feedback = run(get("synthesize_cam_mechanism").run(context, {"task_path": task.name}))
+    tool = get("synthesize_cam_mechanism")
+    if prepared:
+        definition = {**spec.pop("cam"), "id": "main", "shaft_frame": "shaft"}
+        spec["bodies"][1]["frames"]["shaft"] = {
+            "pose": [0.4, 0, 0],
+            "free": ["x"],
+            "bounds": {"x": [-1, 1]},
+        }
+        task.write_text(json.dumps({"units": "mm", "cams": [definition]}))
+        prep = run(tool.run(context, {"operation": "prepare", "task_path": task.name}))
+        assert prep["status"] == "prepared"
+        fragment = prep["planar_fragment"]
+        spec["cams"] = fragment["cams"]
+        spec["geometry_constraints"].extend(fragment["geometry_constraints"])
+        planar_task = workspace / "planar.json"
+        planar_task.write_text(json.dumps(spec))
+        planar = run(
+            get("synthesize_planar_mechanism").run(context, {"task_path": planar_task.name})
+        )
+        assert planar["status"] == "success", planar
+        planar_report = workspace / planar["result_path"]
+        original = planar_report.read_bytes()
+        feedback = run(
+            tool.run(
+                context,
+                {
+                    "operation": "finalize",
+                    "task_path": task.name,
+                    "planar_result_path": planar["result_path"],
+                },
+            )
+        )
+        assert feedback["status"] == "ready", feedback
+        assert feedback["registered_for_compile"]
+        assert planar_report.read_bytes() == original
+        assert next(
+            change["optimized"]
+            for change in feedback["design_changes"]
+            if change["path"] == "bodies.rotor.frames.shaft.x"
+        ) == pytest.approx(0, abs=1e-5)
+        result = json.loads((workspace / feedback["result_path"]).read_text())
+        assert result["motion"] == json.loads(original)["motion"]
+        assert result["optimization"] == json.loads(original)["optimization"]
+    else:
+        task.write_text(json.dumps(spec))
+        feedback = run(tool.run(context, {"task_path": task.name}))
+        assert feedback["status"] == "success", feedback
 
-    assert feedback["status"] == "success", feedback
     assert feedback["validation"]["cam_contact_pass"]
     assert feedback["design_changes"][0]["optimized"] == pytest.approx(0, abs=0.001)
     saved = workspace / feedback["result_path"]
@@ -128,7 +178,12 @@ def test_cam_tool_builds_and_compiles_saved_motion(tmp_path: Path, native: bool)
     task.write_text(task.read_text() + "\n")
     stale = env.compile_path(run_dir)
     assert stale["status"] == "error"
-    assert "Cam task changed since synthesis" in stale["error"]
+    expected = (
+        "CAM profile task changed since finalization"
+        if prepared
+        else "Cam task changed since synthesis"
+    )
+    assert expected in stale["error"]
 
 
 @pytest.mark.parametrize(

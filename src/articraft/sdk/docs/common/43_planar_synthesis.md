@@ -15,12 +15,16 @@ Write a workspace JSON object with these fields:
 | `targets` | `[{"body":"coupler","frame":"tip","positions":[[0.1,0.04],[0.11,0.05]],"orientations":[0.2,0.2]}]`. Positions can use a named `point` instead of `frame`. A body's `points` map uses local `[x,y]`. Orientation without a frame refers to the body. |
 | `drivers` | Optional `[{"joint":"hinge","values":[0.2,0.4]}]`. Motion-only tasks can omit targets and provide at least two prescribed driver values. A driver without values can specify `"monotonic":"increasing"` or `"decreasing"` when targets exist. |
 | `design` | Prefer `{"mode":"explicit"}`. Mark adjustable attachments with `{"pose":[0.08,0,0],"free":["x"],"bounds":{"x":[0.06,0.1]}}`. For points use `xy` instead of `pose`. |
-| `geometry_constraints` | Optional body-local distances, e.g. `{"type":"distance","body":"crank","a":["frame","prox"],"b":["frame","dist"],"min":0.04,"max":0.09}` inside the list. |
+| `geometry_constraints` | Optional body-local distances, e.g. `{"type":"distance","body":"crank","a":["frame","prox"],"b":["frame","dist"],"min":0.04,"max":0.09}`. Use `{"type":"frame_position","body":"rotor","frame":"shaft","xy":[0,0]}` to require a local frame position. |
+| `cams` | Definitions from [CAM prepare](44_cam_synthesis.md). They request intermediate poses and allow a joint tree. Profile checks happen during CAM finalization. |
 | `options` | `trajectory_tolerance` (default 0.001 m), `orientation_tolerance` (default 0.05 rad), `closure_tolerance` (default 0.000001 m), `angular_closure_tolerance` (default 0.000001 rad), `verify_substeps` (default 2). Preserve the user's limits. |
 
 Sample equations into ordered target rows before calling the tool. Use matching counts for targets and prescribed drives, repeat a fixed yaw at each sample, and use unwrapped angles. For mechanisms with multiple independent inputs, prescribe enough drives to determine the intended motion between samples.
 
 ## Transmissions
+
+Use [gear-pair synthesis](54_gear_pair_synthesis.md) to derive constraints and select compatible integer tooth counts for spur meshes.
+Use [rack-and-pinion synthesis](55_rack_and_pinion_synthesis.md) to size racks and pinions from the solved travel.
 
 ```json
 [
@@ -40,6 +44,8 @@ These equations use the declared joint coordinates at every station. For a movin
 Read the optimized parameters from `mechanism.transmissions` and their changes from `design_changes`. The result includes signed residuals per transmission in `motion.transmission_residuals` and at intermediate stations. A gear coordinate residual is in radians. A rack coordinate residual and both geometry residuals are in task length units. Transmission residuals use the length and angular closure tolerances and participate in both waypoint and continuation checks.
 
 The generic mobility count includes one motion equation per transmission. It also counts pitch geometry when the two A frames belong to different bodies. Use the sampled Jacobian rank to detect redundant constraints and changes in mobility.
+
+A transmission pitch radius can refer by name to an entry in the task's `pitch_radii` map. Every reference uses the same fixed or adjustable length. Gear transmissions can bound their derived signed ratio and center distance with `ratio_bounds` and `shaft_spacing_bounds`.
 
 ## Solve, build and check
 

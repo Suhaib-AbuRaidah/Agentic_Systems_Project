@@ -235,6 +235,10 @@ def _compile_workspace(
             request = json.loads(request_path.read_text()) if request_path.is_file() else None
             kind = str(request.get("kind") or "") if request is not None else ""
             is_planar = kind in {"planar", "cam"}
+            cam_task = None
+            if kind == "cam" and request is not None and request.get("cam_task"):
+                cam_task = (workspace / request["cam_task"]).resolve()
+                cam_task.relative_to(workspace)
             if artifact_format not in {"auto", "usdz", "fcstd"}:
                 raise ValueError(f"Unknown artifact format {artifact_format!r}")
             if object_model.mates and artifact_format == "usdz":
@@ -247,17 +251,17 @@ def _compile_workspace(
             times = None
             contact = None
             if use_freecad and request is not None and is_planar:
-                from articraft.sdk.cam import apply_cam_motion
+                from articraft.sdk.cam import apply_cam_motions
 
                 task_path, output_path = _synthesis_paths(workspace, request)
                 with tracker.phase(f"building native constraints for {kind} synthesis"):
                     synthesis = load_planar_result(
-                        task_path, output_path / "result.json", cam=kind == "cam"
+                        task_path, output_path / "result.json", cam=kind == "cam", cam_task=cam_task
                     )
                     if synthesis["status"] != "success":
                         raise MotionValidationError(f"Use a successful {kind} synthesis result")
                     if kind == "cam":
-                        duration, contact = apply_cam_motion(object_model, synthesis)
+                        duration, contact = apply_cam_motions(object_model, synthesis)
                     else:
                         duration = apply_planar_drives(object_model, synthesis)
                     stations = synthesis_stations(synthesis)
@@ -331,6 +335,7 @@ def _compile_workspace(
                             preview_path=None if use_freecad else trajectory_preview,
                             cam=kind == "cam",
                             contact=contact,
+                            cam_task=cam_task,
                         )
                     else:
                         from articraft.sdk.trajectory import verify_trajectory

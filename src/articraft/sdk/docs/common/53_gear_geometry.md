@@ -17,6 +17,8 @@ in the solved assembly, especially with low tooth counts or tight spacing.
 
 ## External spur pair
 
+Use [gear-pair synthesis](54_gear_pair_synthesis.md) when the gear dimensions must fit a solved planar mechanism.
+
 Use `spur_tooth_alignment` to rotate the local geometry and place a tooth in the mating gap
 at zero joint positions. Place both revolute axes parallel to +Z, use `spur_ratio`, and drive
 only the input.
@@ -50,6 +52,8 @@ For a different centerline direction, pass its angle from +X to `spur_tooth_alig
 and place the second joint along the same direction.
 
 ## Rack and pinion
+
+Use [rack-and-pinion synthesis](55_rack_and_pinion_synthesis.md) to size a rack from a planar or CAM solve.
 
 Use `rack_tooth_alignment` to align the geometry and `rack_ratio` for the transmission.
 Place the pinion above the rack at +Y and guide the rack along +X. Positive +Z pinion

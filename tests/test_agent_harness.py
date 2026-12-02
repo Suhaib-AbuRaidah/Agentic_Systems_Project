@@ -151,6 +151,8 @@ def test_agent_writes_compiles_and_returns_final_response(tmp_path) -> None:
         "synthesize_trajectory",
         "synthesize_planar_mechanism",
         "synthesize_cam_mechanism",
+        "synthesize_gear_pairs",
+        "synthesize_rack_and_pinion",
     }
 
 
