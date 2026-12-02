@@ -15,7 +15,7 @@ from articraft.sdk import RigidBodyAssembly
 from articraft.sdk.cam import apply_cam_motion, build_cam_solid
 from articraft.sdk.chrono import ChronoKinematics
 
-EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "solvers" / "cam_example_input.json"
+EXAMPLE = Path(__file__).resolve().parents[1] / "cam_example_input.json"
 
 MAIN = """
 import json

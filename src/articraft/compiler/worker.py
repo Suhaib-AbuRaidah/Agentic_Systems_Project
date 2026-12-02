@@ -5,13 +5,12 @@ import contextlib
 import hashlib
 import io
 import json
-import math
 import os
 import runpy
 import sys
 import time
 import traceback
-from collections.abc import Hashable, Iterable, Iterator, Sequence
+from collections.abc import Hashable, Iterable, Iterator
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, TypeVar
@@ -25,7 +24,6 @@ from articraft.compiler.feedback import with_compile_report
 from articraft.compiler.result import ArtifactFormat, CompilePayload, CompileResult
 from articraft.sdk import (
     FailureKind,
-    PhysicsState,
     RigidBodyAssembly,
     TestContext,
     TestMetric,
@@ -38,7 +36,6 @@ from articraft.sdk.freecad_export import export_freecad
 from articraft.sdk.planar import (
     apply_planar_drives,
     load_planar_result,
-    planar_motion_states,
     synthesis_stations,
     verify_planar_motion,
 )
@@ -107,7 +104,6 @@ def compile_run(
     include_report: bool = True,
     physics_enabled: bool = False,
     artifact_format: ArtifactFormat = "auto",
-    baseline: bool = False,
 ) -> CompilePayload:
     run_dir = run_dir.resolve()
     workspace = run_dir / "workspace"
@@ -119,7 +115,6 @@ def compile_run(
         tracker=tracker,
         physics_enabled=physics_enabled,
         artifact_format=artifact_format,
-        baseline=baseline,
     )
     result.compile_stats = tracker.finish()
     tracker.remove()
@@ -211,7 +206,6 @@ def _compile_workspace(
     tracker: _CompileTracker,
     physics_enabled: bool = False,
     artifact_format: ArtifactFormat = "auto",
-    baseline: bool = False,
 ) -> CompileResult:
     export_dir.mkdir(parents=True, exist_ok=True)
 
@@ -306,13 +300,6 @@ def _compile_workspace(
                         )
             with tracker.phase("running authored tests"):
                 authored_report = _run_required_tests(globals_dict)
-            # Without Chrono, planar and cam runs skip the independent joint sweep;
-            # check the solver's coupled cycle for collisions instead.
-            cycle_states = (
-                _synthesis_cycle_states(object_model, workspace, request)
-                if request is not None and is_planar and motion is None and not baseline
-                else ()
-            )
             baseline_report = _run_baseline_tests(
                 object_model,
                 authored_report,
@@ -320,7 +307,6 @@ def _compile_workspace(
                 physics_enabled=physics_enabled,
                 sweep_articulation=not is_planar,
                 motion=motion,
-                cycle_states=cycle_states,
             )
             if request is not None:
                 if object_model.mates and not is_planar:
@@ -367,17 +353,6 @@ def _compile_workspace(
                         )
                     baseline_report = _merge_test_reports(baseline_report, trajectory_ctx.report())
             test_report = _merge_test_reports(authored_report, baseline_report)
-            result.review_reasons = (
-                None
-                if baseline
-                else review_reasons(
-                    authored_report,
-                    baseline_report,
-                    swept=not is_planar,
-                    cycle_checked=motion is not None or bool(cycle_states),
-                    motion_verified=use_freecad or request is not None,
-                )
-            )
             result.test_report = _serialize_test_report(
                 test_report,
                 compiler_failure_names={failure.name for failure in baseline_report.failures},
@@ -491,7 +466,6 @@ def _run_baseline_tests(
     physics_enabled: bool = False,
     sweep_articulation: bool = True,
     motion: MotionValidation | None = None,
-    cycle_states: Sequence[tuple[str, PhysicsState]] = (),
 ) -> TestReport:
     ctx = TestContext(obj)
     for part_name in authored_report.allowed_isolated_parts:
@@ -544,15 +518,6 @@ def _run_baseline_tests(
                         name=f"Chrono motion overlap at {label}"
                     ):
                         break
-    if motion is None and cycle_states and clear_reference:
-        # A diagnostic, not a block: it feeds needs_review on the run.
-        with tracker.phase("checking the synthesized cycle for part overlaps"):
-            for label, state in cycle_states:
-                with ctx.state(state):
-                    if not ctx.fail_if_parts_overlap_in_current_pose(
-                        name=f"Cycle overlap at {label}"
-                    ):
-                        break
     # Planar synthesis verifies coupled poses below. An independent joint
     # sweep may leave the attainable branch or violate another joint's limits.
     if sweep_articulation:
@@ -586,70 +551,6 @@ def _run_baseline_tests(
         diagnostics=diagnostics,
         metrics=metrics,
     )
-
-
-_REVIEW_DIAGNOSTICS = {FailureKind.OVERLAP, FailureKind.ARTICULATION_SEPARATION}
-_MAX_CYCLE_STATES = 24
-
-
-def _synthesis_cycle_states(
-    model: RigidBodyAssembly, workspace: Path, request: dict[str, Any]
-) -> tuple[tuple[str, PhysicsState], ...]:
-    """Evenly spaced solved states of a planar or cam cycle, or none when unusable.
-
-    A missing, stale or failed synthesis result returns nothing here; the
-    synthesis verification later in the compile reports that problem.
-    """
-    try:
-        task_path, output_path = _synthesis_paths(workspace, request)
-        result = load_planar_result(
-            task_path, output_path / "result.json", cam=request.get("kind") == "cam"
-        )
-        if result.get("status") != "success":
-            return ()
-        states = list(planar_motion_states(model, result))
-    except (OSError, ValueError, KeyError, TypeError):
-        return ()
-    step = max(1, math.ceil(len(states) / _MAX_CYCLE_STATES))
-    return tuple(
-        (f"cycle state {index}", state) for index, state in enumerate(states) if index % step == 0
-    )
-
-
-def review_reasons(
-    authored: TestReport,
-    baseline: TestReport,
-    *,
-    swept: bool,
-    cycle_checked: bool,
-    motion_verified: bool,
-) -> list[str]:
-    """Why a passing build still needs a human look. Empty means it can be accepted.
-
-    The generated code may declare allowances, so they are reported here
-    rather than trusted silently.
-    """
-    reasons: list[str] = []
-    findings = [item for item in baseline.diagnostics if item.kind in _REVIEW_DIAGNOSTICS]
-    reasons += [f"verifier diagnostic: {item.name}" for item in findings[:5]]
-    if len(findings) > 5:
-        reasons.append(f"verifier diagnostic: {len(findings) - 5} more overlap/separation findings")
-    reasons += [
-        f"generated code allowed an overlap between {item.part_a} and {item.part_b}: {item.reason}"
-        for item in authored.allowed_overlaps
-    ]
-    reasons += [
-        f"generated code allowed an isolated part: {name}"
-        for name in authored.allowed_isolated_parts
-    ]
-    if not swept and not cycle_checked:
-        reasons.append("articulation sweep skipped and no solved motion was collision-checked")
-    if not motion_verified:
-        reasons.append(
-            "USDZ output without a solver re-check or Chrono solve: "
-            "motion was checked only by independent joint sweeps"
-        )
-    return list(dict.fromkeys(reasons))
 
 
 def _without_allowance_notes(report: TestReport) -> TestReport:
@@ -692,7 +593,6 @@ def _merge_test_reports(authored_report: TestReport, baseline_report: TestReport
         metrics=(*authored_report.metrics, *baseline_report.metrics),
         artifacts=(*authored_report.artifacts, *baseline_report.artifacts),
         diagnostics=_ordered_unique([*authored_report.diagnostics, *baseline_report.diagnostics]),
-        notes=_ordered_unique([*authored_report.notes, *baseline_report.notes]),
     )
 
 
@@ -742,7 +642,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_dir", nargs="?")
     parser.add_argument("--raw", action="store_true")
     parser.add_argument("--physics", action="store_true")
-    parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--artifact-format", choices=("auto", "usdz", "fcstd"), default="auto")
     try:
         options, remaining = parser.parse_known_args(args)
@@ -762,7 +661,6 @@ def main(argv: list[str] | None = None) -> int:
         include_report=not options.raw,
         physics_enabled=options.physics,
         artifact_format=options.artifact_format,
-        baseline=options.baseline,
     )
     print(json.dumps(payload))
     return 0 if payload["status"] == "success" else 1

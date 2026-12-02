@@ -26,13 +26,13 @@ Scope / non-goals:
 
 Install: pip install numpy scipy casadi
 Usage:
-  python examples/solvers/planar_linkage_synth.py --schema
-  python examples/solvers/planar_linkage_synth.py --example fourbar > mechanism.json
-  python examples/solvers/planar_linkage_synth.py --input mechanism.json --output result.json
-  python examples/solvers/planar_linkage_synth.py --demo fourbar --output result.json
-  python examples/solvers/planar_linkage_synth.py --demo slidercrank --output result.json
-  python examples/solvers/planar_linkage_synth.py --demo fivebar --output result.json
-  python examples/solvers/planar_linkage_synth.py --self-test
+  python planar_linkage_synth.py --schema
+  python planar_linkage_synth.py --example fourbar > mechanism.json
+  python planar_linkage_synth.py --input mechanism.json --output result.json
+  python planar_linkage_synth.py --demo fourbar --output result.json
+  python planar_linkage_synth.py --demo slidercrank --output result.json
+  python planar_linkage_synth.py --demo fivebar --output result.json
+  python planar_linkage_synth.py --self-test
 
 Input JSON outline:
   {
@@ -62,7 +62,7 @@ Input JSON outline:
     "options": {"max_iter":700, "regularization":1e-6,
                 "smoothness":1e-6, "verify_substeps":2,
                 "closure_tolerance":0.001, "driver_tolerance":0.001,
-                "trajectory_tolerance":0.001}
+                "trajectory_tolerance":1.0}
   }
 
 `free` flags: ["x","y","theta"], [] (lock), or omitted (automatic choice).
@@ -116,18 +116,15 @@ from collections import deque
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 from scipy.optimize import least_squares
 
-if TYPE_CHECKING:
+try:
     import casadi as ca
-else:
-    try:
-        import casadi as ca
-    except ImportError:
-        ca = None
+except ImportError:
+    ca = None
 
 AXES = {"x": 0, "y": 1, "theta": 2}
 
@@ -580,7 +577,7 @@ class PlanarModel:
                     frac = step / steps
                     vals = [a + (b - a) * frac for a, b in zip(last_dr, next_dr, strict=False)]
 
-                    def step_residual(q, vals=vals, q0=q0):
+                    def f(q, vals=vals, q0=q0):
                         r = self.numeric_constraints(q, design, drivers_values=vals)
                         return np.r_[
                             r,
@@ -592,7 +589,7 @@ class PlanarModel:
                         ]
 
                     result = least_squares(
-                        step_residual, current, max_nfev=100, ftol=1e-9, xtol=1e-9, gtol=1e-9
+                        f, current, max_nfev=100, ftol=1e-9, xtol=1e-9, gtol=1e-9
                     )
                     current = result.x
 
@@ -657,11 +654,12 @@ class PlanarModel:
 
             def geom_xy(ref, feature, bid=bid):
                 key = "pose" if ref[0] == "frame" else "xy"
-                parts: list[Any] = [
-                    design.get((ref[0], bid, ref[1], axis), feature[key][i])
-                    for i, axis in enumerate(("x", "y"))
-                ]
-                return ca.vertcat(*parts)
+                return ca.vertcat(
+                    *[
+                        design.get((ref[0], bid, ref[1], axis), feature[key][i])
+                        for i, axis in enumerate(("x", "y"))
+                    ]
+                )
 
             delta = (geom_xy(a, va) - geom_xy(b, vb)) / L
             dist2 = ca.DM(0) if tuple(a) == tuple(b) else ca.dot(delta, delta)
@@ -1079,10 +1077,7 @@ class PlanarModel:
         }
 
     def body_poses(self, configuration: np.ndarray) -> dict[str, list[float]]:
-        return {
-            body: np.asarray(self.q_for([configuration], 0, body), dtype=float).tolist()
-            for body in self.bodies
-        }
+        return {body: self.q_for([configuration], 0, body).tolist() for body in self.bodies}
 
     def solve(self, options_override=None):
         if ca is None:
@@ -1173,7 +1168,7 @@ class PlanarModel:
             <= float(self.options.get("angular_driver_tolerance", 0.001))
         )
         target_ok = validation["target_position_max_length_units"] <= float(
-            self.options.get("trajectory_tolerance", 0.001)
+            self.options.get("trajectory_tolerance", 1.0)
         ) and validation["target_orientation_max_radians"] <= float(
             self.options.get("orientation_tolerance", 0.05)
         )

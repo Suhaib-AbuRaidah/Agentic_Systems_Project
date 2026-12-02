@@ -228,10 +228,8 @@ holes, bad triangles, or debris.
 
 <tools>
 The available tools are `read`, `edit`, `write`, `exec_command`, `write_stdin`,
-and `compile`.
-<synthesis_prompt>
-The motion synthesis tools `synthesize_trajectory`, `synthesize_planar_mechanism`, and
-`synthesize_cam_mechanism` are also available.
+`compile`, `synthesize_trajectory`, `synthesize_planar_mechanism`, and
+`synthesize_cam_mechanism`.
 
 For a rotating disc cam and follower with specified motion, use
 `synthesize_cam_mechanism` before building final geometry. Read
@@ -260,7 +258,6 @@ For these tasks, replace the general preview-first order with:
    during geometry-only repairs and recompile to verify the saved motion.
 
 Compile saves accepted USDZ synthesis trajectories for the viewer. Keep full numerical paths in files.
-</synthesis_prompt>
 
 Use `read` for workspace text files, SDK docs, examples, and snippets. The SDK
 reference pages are the source for public signatures, defaults, coordinate rules,

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import pytest
 from build123d import Box, Curve, Edge, Line, Spline, Wire
@@ -139,21 +138,17 @@ def test_joint_mates_validate_axes_units_and_joint_ownership() -> None:
 def test_drive_rejects_invalid_targets_values_and_duplicates() -> None:
     model, pinion, _, slide = _mechanism()
     _, foreign_pinion, _, _ = _mechanism()
-    motion: dict[str, Any] = {"initial_position": 0.0, "final_position": 0.05, "duration": 1.0}
-
-    def merged(**changes: Any) -> dict[str, Any]:
-        return {**motion, **changes}
-
+    motion = {"initial_position": 0.0, "final_position": 0.05, "duration": 1.0}
     with pytest.raises(ValidationError, match="another assembly"):
         model.drive("foreign", foreign_pinion, "rotZ", **motion)
     with pytest.raises(ValidationError, match="has no 'rotX' DOF"):
         model.drive("locked", pinion, "rotX", **motion)
     with pytest.raises(ValidationError, match="outside limits"):
-        model.drive("limits", slide, "transX", **merged(final_position=0.2))
+        model.drive("limits", slide, "transX", **(motion | {"final_position": 0.2}))
     with pytest.raises(ValidationError, match="must be finite"):
-        model.drive("nan_start", slide, "transX", **merged(initial_position=float("nan")))
+        model.drive("nan_start", slide, "transX", **(motion | {"initial_position": float("nan")}))
     with pytest.raises(ValidationError, match="duration must be positive"):
-        model.drive("duration", pinion, "rotZ", **merged(duration=0))
+        model.drive("duration", pinion, "rotZ", **(motion | {"duration": 0}))
     drive = model.drive("motor", pinion, "rotZ", **motion)
     with pytest.raises(ValidationError, match="duplicate drive name"):
         model.drive("motor", slide, "transX", **motion)

@@ -36,8 +36,6 @@ class CompilePayload(_CompilePayloadBase, total=False):
     compile_stats: dict[str, Any]
     artifact: str
     fcstd: str
-    # Why a passing build still needs a human look; empty means none.
-    review_reasons: list[str]
 
     # Attached by the workspace once the subprocess is collected.
     returncode: int | None
@@ -61,12 +59,10 @@ class CompileResult:
     traceback: str = ""
     compile_stats: dict[str, Any] | None = None
     fcstd: str = ""
-    review_reasons: list[str] | None = None
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> CompileResult:
         compile_stats = payload.get("compile_stats")
-        review_reasons = payload.get("review_reasons")
         artifact = str(payload.get("artifact") or "")
         suffix = Path(artifact).suffix.lower()
         return cls(
@@ -80,11 +76,6 @@ class CompileResult:
             error=str(payload.get("error") or ""),
             traceback=str(payload.get("traceback") or ""),
             compile_stats=dict(compile_stats) if isinstance(compile_stats, dict) else None,
-            review_reasons=(
-                [str(reason) for reason in review_reasons]
-                if isinstance(review_reasons, list)
-                else None
-            ),
         )
 
     def to_payload(
@@ -107,8 +98,6 @@ class CompileResult:
             payload["compile_stats"] = self.compile_stats
         if self.fcstd:
             payload["fcstd"] = self.fcstd
-        if self.review_reasons is not None:
-            payload["review_reasons"] = list(self.review_reasons)
         if self.fcstd or self.usdz:
             payload["artifact"] = self.fcstd or self.usdz
         if include_returncode:

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import html
 import json
 from collections.abc import Mapping
 from itertools import pairwise
 from typing import Any
 
-from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPaintEvent, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -24,7 +23,6 @@ from PySide6.QtWidgets import (
 
 from articraft.agent import events
 from articraft.agent.harness import _tool_label
-from articraft.verdict import RunVerdict
 
 STYLE = """
 QMainWindow, QWidget#workbench, QScrollArea, QWidget#conversation { background: #252e3b; }
@@ -96,14 +94,6 @@ QScrollBar::handle { background: #73859d; min-height: 22px; min-width: 22px; bor
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 QToolTip { color: #f5f8fc; background: #3d4a5e; border: 1px solid #6d7e94; padding: 5px; }
-QWidget#verdictPanel { background: #2c3644; border-bottom: 1px solid #3d4a5e; }
-QLabel#verdictBadge { font-size: 20px; font-weight: 750; padding: 7px 16px; border-radius: 8px; }
-QLabel#verdictBadge[level="pass"] { background: #2f8a55; color: #ffffff; }
-QLabel#verdictBadge[level="review"] { background: #e0a526; color: #241904; }
-QLabel#verdictBadge[level="fail"] { background: #c8443a; color: #ffffff; }
-QLabel#verdictBadge[level="unknown"] { background: #5b6878; color: #ffffff; }
-QLabel[role="reason"] { color: #f5f8fc; font-size: 14px; }
-QLabel[role="note"] { color: #9fb2c9; font-size: 12px; font-style: italic; }
 """
 
 _ICONS = {
@@ -270,64 +260,6 @@ class ToolCard(QWidget):
         if self.stopped:
             sections.append(self.stopped)
         return "\n\n".join(sections) or "Waiting for compiler feedback."
-
-
-class VerdictPanel(QWidget):
-    """Badge plus plain-English reasons and run facts for the selected run."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setObjectName("verdictPanel")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 12, 22, 12)
-        layout.setSpacing(7)
-        row = QHBoxLayout()
-        self.badge = QLabel()
-        self.badge.setObjectName("verdictBadge")
-        self.badge.setAccessibleName("Verdict")
-        row.addWidget(self.badge)
-        row.addStretch(1)
-        layout.addLayout(row)
-        self.reasons = label("", "reason", wrap=True)
-        self.reasons.setAccessibleName("Verdict reasons")
-        layout.addWidget(self.reasons)
-        self.facts = label("", "caption", wrap=True)
-        self.facts.setAccessibleName("Run facts")
-        layout.addWidget(self.facts)
-        # Grey note with a link to the related run's folder (original run or re-check).
-        self.note = QLabel()
-        self.note.setProperty("role", "note")
-        self.note.setTextFormat(Qt.TextFormat.RichText)
-        self.note.setOpenExternalLinks(True)
-        self.note.setAccessibleName("Re-check note")
-        layout.addWidget(self.note)
-        self.hide()
-
-    def show_verdict(self, verdict: RunVerdict | None) -> None:
-        if verdict is None:
-            self.hide()
-            return
-        self.badge.setText(verdict.label)
-        self.badge.setProperty("level", verdict.level)
-        self.badge.style().unpolish(self.badge)
-        self.badge.style().polish(self.badge)
-        self.reasons.setText("\n".join(f"• {reason}" for reason in verdict.reasons))
-        self.reasons.setVisible(bool(verdict.reasons))
-        self.facts.setText(verdict.facts.replace(" · ", "   ·   "))
-        if verdict.note:
-            name = html.escape(verdict.link_name)
-            link = (
-                f'<a style="color:#9fb2c9" href="{QUrl.fromLocalFile(verdict.link_path).toString()}">'
-                f"{name}</a>"
-                if verdict.link_path
-                else name
-            )
-            self.note.setText(
-                f"{html.escape(verdict.note)} · {html.escape(verdict.link_label)}: {link}"
-            )
-        self.note.setVisible(bool(verdict.note))
-        self.show()
 
 
 class Transcript(QScrollArea):

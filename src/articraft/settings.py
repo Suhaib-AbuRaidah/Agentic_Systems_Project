@@ -9,9 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_OUTPUT_DIR = Path("runs")
 DEFAULT_MAX_TURNS = 100
-DEFAULT_MAX_REPAIR_ROUNDS = 3
 DEFAULT_COMPILE_TIMEOUT_SECONDS = 900.0
-DEFAULT_OPENAI_MODEL = "gpt-6-luna"
+DEFAULT_OPENAI_MODEL = "gpt-6-astra"
 DEFAULT_OPENAI_MAX_ATTEMPTS = 4
 DEFAULT_OPENAI_REQUEST_TIMEOUT_SECONDS = 900.0
 DEFAULT_PROVIDER = "openai"
@@ -166,17 +165,6 @@ class Settings(BaseSettings):
         validation_alias="OPENROUTER_APP_TITLE",
     )
     max_turns: int = Field(default=DEFAULT_MAX_TURNS, validation_alias="ARTICRAFT_MAX_TURNS")
-    # Consecutive failed compiles the agent may try to repair before the run stops.
-    max_repair_rounds: int = Field(
-        default=DEFAULT_MAX_REPAIR_ROUNDS, ge=0, validation_alias="ARTICRAFT_MAX_REPAIR_ROUNDS"
-    )
-    # full: solvers, cycle collision check, needs_review, repair cap.
-    # baseline: the same agent without them (upstream Articraft behaviour), for evaluation.
-    mode: Literal["full", "baseline"] = Field(default="full", validation_alias="ARTICRAFT_MODE")
-    # Spend limit per run in USD; unset means no limit.
-    max_cost_usd: float | None = Field(
-        default=None, gt=0.0, validation_alias="ARTICRAFT_MAX_COST_USD"
-    )
     physics_enabled: bool = Field(
         default=False,
         validation_alias="ARTICRAFT_PHYSICS",

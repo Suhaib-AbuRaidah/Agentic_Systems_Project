@@ -15,10 +15,7 @@ from articraft.settings import DEFAULT_MAX_TURNS, Settings
 @pytest.fixture
 def live_model(monkeypatch: pytest.MonkeyPatch) -> Model:
     monkeypatch.setitem(Settings.model_config, "env_file", ".env")
-    settings = Settings()  # pyright: ignore[reportCallIssue]
-    if not (settings.openai_api_key or "").strip():
-        pytest.skip("live test needs OPENAI_API_KEY (environment or .env); it makes a paid call")
-    return OpenAIModel(settings)
+    return OpenAIModel(Settings())
 
 
 @pytest.mark.live

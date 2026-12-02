@@ -23,14 +23,12 @@ EXTRA_TOOLS = Path(__file__).resolve().parents[1] / "Project_extra_tools" / "fre
 def test_body_highlight_is_optional_and_keeps_existing_traces(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pytest.importorskip(
-        "PySide6.QtWidgets", reason="Qt needs system graphics libraries (on Linux: libegl1)"
-    )
+    pytest.importorskip("PySide6")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.syspath_prepend(str(EXTRA_TOOLS))
     from PySide6.QtWidgets import QApplication
-    from view_panel import ControlPanel  # pyright: ignore[reportMissingImports]
-    from view_session import Trace  # pyright: ignore[reportMissingImports]
+    from view_panel import ControlPanel
+    from view_session import Trace
 
     app = QApplication.instance() or QApplication([])
     trace = Trace("tip", "wheel", (0.0, 0.0, 0.0), None)
@@ -269,7 +267,7 @@ def test_viewer_uses_saved_planar_and_spatial_targets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.syspath_prepend(str(EXTRA_TOOLS))
-    from view_targets import load_targets  # pyright: ignore[reportMissingImports]
+    from view_targets import load_targets
 
     source = tmp_path / "sample.FCStd"
     model = {

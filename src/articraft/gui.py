@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import cast, get_args
 
 from PySide6.QtCore import QProcess, QSignalBlocker, Qt, QTimer, QUrl
-from PySide6.QtGui import QCloseEvent, QColor, QDesktopServices, QFont, QKeySequence, QShortcut
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -32,27 +32,17 @@ from articraft import api
 from articraft.agent import events
 from articraft.agent.record import Record
 from articraft.compiler.result import ArtifactFormat
-from articraft.gui_components import (
-    STYLE,
-    ComboBox,
-    Transcript,
-    VerdictPanel,
-    icon,
-    icon_button,
-    label,
-)
+from articraft.gui_components import STYLE, ComboBox, Transcript, icon, icon_button, label
 from articraft.gui_runtime import (
     GenerationRequest,
     GenerationWorker,
     history_events,
-    last_attempt,
     recorded_artifact,
     run_history,
     run_updates,
     viewer_command,
 )
 from articraft.settings import Settings
-from articraft.verdict import RunVerdict, money, original_run, read_verdict, run_mode
 
 _PROVIDER_LABELS = {
     "openai": "OpenAI",
@@ -70,28 +60,8 @@ def _run_label(run_dir: Path, record: Record) -> str:
     except ValueError:
         slug, stamp = run_dir.name, ""
     name = slug.replace("-", " ").capitalize() or run_dir.name
-    if record.error == "generation cancelled":
-        status = "Cancelled"
-    elif record.status == "success" and run_mode(run_dir) == "baseline":
-        # Not verified, or the verdict of its full re-check: same label as the badge.
-        status = read_verdict(run_dir).label
-    elif record.status in {"success", "error"}:
-        # PASS, the needs-review pass, or FAIL; the reasons show when the run is selected.
-        status = record.verdict.split(":", 1)[0]
-    else:
-        status = record.status.capitalize()
+    status = "Cancelled" if record.error == "generation cancelled" else record.status.capitalize()
     return f"{name}\n{stamp + '  ·  ' if stamp else ''}{status}"
-
-
-def _group_item(group: str) -> QListWidgetItem:
-    """A non-selectable header for a folder of runs, e.g. "eval / full"."""
-    item = QListWidgetItem(group.replace("/", " / "))
-    item.setFlags(Qt.ItemFlag.NoItemFlags)
-    item.setForeground(QColor("#9fb2c9"))
-    font = item.font()
-    font.setBold(True)
-    item.setFont(font)
-    return item
 
 
 class MainWindow(QMainWindow):
@@ -112,7 +82,6 @@ class MainWindow(QMainWindow):
         self._live_record = Record()
         self._history_path: Path | None = None
         self._history_record = Record()
-        self._history_facts = Record()
         self._active_compile: str | None = None
         self._started: float | None = None
         self._duration: float | None = None
@@ -184,9 +153,6 @@ class MainWindow(QMainWindow):
         self.cost = self._metric(top, "Cost")
         self.elapsed = self._metric(top, "Elapsed")
         main.addWidget(header)
-        self.verdict_panel = VerdictPanel()
-        main.addWidget(self.verdict_panel)
-        self._verdict_cache: tuple[tuple[object, ...], RunVerdict] | None = None
 
         panes = QSplitter(Qt.Orientation.Vertical)
         panes.setChildrenCollapsible(False)
@@ -437,16 +403,8 @@ class MainWindow(QMainWindow):
             error=result.error,
             cost=result.cost,
             token_usage=result.token_usage,
-            duration=result.duration,
-            repair_rounds=result.repair_rounds,
-            needs_review=result.needs_review,
-            review_reasons=list(result.review_reasons),
         )
-        # PASS, the needs-review pass, or FAIL, with the reasons below.
-        self._status = result.verdict.split(":", 1)[0]
-        if result.needs_review:
-            reasons = "\n".join(f"• {reason}" for reason in result.review_reasons)
-            self.live.append(label(f"Check before you trust this build:\n{reasons}", wrap=True))
+        self._status = "Generation complete" if result.succeeded else "Generation failed"
         if result.error:
             self.live.append(label(result.error, "error", wrap=True))
 
@@ -485,12 +443,7 @@ class MainWindow(QMainWindow):
         previous = self._history_path
         with QSignalBlocker(self.history):
             self.history.clear()
-            group_shown = None
-            for group, path, record in run_history(self.output_dir):
-                if group != group_shown:
-                    group_shown = group
-                    if group:
-                        self.history.addItem(_group_item(group))
+            for path, record in run_history(self.output_dir):
                 item = QListWidgetItem(_run_label(path, record))
                 item.setData(Qt.ItemDataRole.UserRole, str(path))
                 item.setToolTip(path.name)
@@ -512,7 +465,7 @@ class MainWindow(QMainWindow):
             self.prompt.setFocus()
 
     def _open_history(self, item: QListWidgetItem | None) -> None:
-        if item is None or not item.data(Qt.ItemDataRole.UserRole):
+        if item is None:
             return
         self._history_path = Path(item.data(Qt.ItemDataRole.UserRole))
         self.edit_object.setChecked(False)
@@ -520,30 +473,16 @@ class MainWindow(QMainWindow):
         self.replay.clear()
         try:
             self._history_record = Record.load(self._history_path / "record.json")
-            # A re-check copy replays and reports its original agent run.
-            original = original_run(self._history_path)
-            self._history_facts = (
-                Record.load(original / "record.json") if original else self._history_record
-            )
-            for event in history_events(original or self._history_path):
+            for event in history_events(self._history_path):
                 self.replay.consume(event)
             if error := self._history_record.error:
                 self.replay.append(label(error, "error", wrap=True))
         except (OSError, ValueError) as exc:
-            self._history_record = self._history_facts = Record(status="error")
+            self._history_record = Record(status="error")
             self.replay.append(label(f"Could not read this run. {exc}", "error", wrap=True))
         self.chat.setCurrentWidget(self.replay)
         self.replay.verticalScrollBar().setValue(0)
         self._refresh()
-
-    def _verdict(self, run: Path | None, record: Record) -> RunVerdict | None:
-        """The finished run's verdict, read once per record change (refresh polls often)."""
-        if run is None or record.status not in {"success", "error"}:
-            return None
-        key = (run, record.status, record.error, record.cost, record.attempts)
-        if self._verdict_cache is None or self._verdict_cache[0] != key:
-            self._verdict_cache = (key, read_verdict(run))
-        return self._verdict_cache[1]
 
     def _selection(self) -> tuple[Path | None, Record]:
         if self._history_path is not None:
@@ -559,19 +498,14 @@ class MainWindow(QMainWindow):
         else:
             status = self._status
         self.status.setText(status)
-        self.verdict_panel.show_verdict(self._verdict(run, record))
-        # Cost, tokens and time come from the original run for a re-check copy.
-        facts = self._history_facts if history else record
-        self.tokens.setText(f"{facts.token_usage.get('total_tokens', 0):,}")
+        self.tokens.setText(f"{record.token_usage.get('total_tokens', 0):,}")
         self.tokens.setToolTip(
-            "\n".join(f"{key}: {value:,}" for key, value in facts.token_usage.items())
+            "\n".join(f"{key}: {value:,}" for key, value in record.token_usage.items())
         )
-        self.cost.setText(money(facts.cost))
+        self.cost.setText(f"${record.cost:.6f}".rstrip("0").rstrip("."))
         duration = self._duration if not history or run == self._live_path else None
         if duration is None and not history and self._started is not None:
             duration = time.monotonic() - self._started
-        if duration is None and facts.duration > 0:
-            duration = facts.duration
         self.elapsed.setText(f"{duration:.1f}s" if duration is not None else "—")
         self.elapsed.setToolTip("Elapsed wall time for this generation session")
 
@@ -594,15 +528,12 @@ class MainWindow(QMainWindow):
         self.artifact_row.setVisible(run is not None)
         self.artifact_name.setText(artifact.name if artifact else "Run files")
         self.artifact_name.setToolTip(str(artifact or run) if run is not None else "")
-        viewable, failed = self._viewable(run, record)
-        self.viewer.setVisible(viewable is not None)
-        if viewable is not None:
-            text = (
-                "Open Chrono viewer" if viewable.suffix.lower() == ".fcstd" else "Open USDZ viewer"
-            )
-            self.viewer.setText(f"{text} (last attempt, failed checks)" if failed else text)
-            self.viewer.setToolTip(
-                f"{viewable.name} is the last attempt; it did not pass the checks" if failed else ""
+        self.viewer.setVisible(
+            artifact is not None and artifact.suffix.lower() in (".fcstd", ".usdz")
+        )
+        if artifact is not None:
+            self.viewer.setText(
+                "Open Chrono viewer" if artifact.suffix.lower() == ".fcstd" else "Open USDZ viewer"
             )
         self.current.setText(
             "Current generation" if busy or self._started is not None else "New generation"
@@ -624,22 +555,9 @@ class MainWindow(QMainWindow):
         if run is not None:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(run)))
 
-    @staticmethod
-    def _viewable(run: Path | None, record: Record) -> tuple[Path | None, bool]:
-        """The artifact the viewer button opens, and whether it is a failed last attempt."""
-        if run is None:
-            return None, False
-        artifact = recorded_artifact(run, record.result)
-        if artifact is not None:
-            viewable = artifact.suffix.lower() in (".fcstd", ".usdz")
-            return (artifact if viewable else None), False
-        if record.status == "error" and (attempt := last_attempt(run)) is not None:
-            return attempt, True
-        return None, False
-
     def _launch_viewer(self) -> None:
         run, record = self._selection()
-        artifact, _ = self._viewable(run, record)
+        artifact = recorded_artifact(run, record.result) if run is not None else None
         if artifact is None or run is None:
             return
         self.viewer_notice.hide()

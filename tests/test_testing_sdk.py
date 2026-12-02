@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Mapping
 
 import pytest
 from build123d import Box, Pos
 
-from articraft.compiler.feedback import build_compile_report
 from articraft.errors import ValidationError
 from articraft.sdk import (
     AllowedMeshIssues,
@@ -651,69 +649,3 @@ def test_open_mesh_buried_in_a_solid_reads_as_collision() -> None:
 
     assert context.expect_collision("outer", "inner")
     assert not context.expect_no_collision("outer", "inner")
-
-
-def _guide_and_slider(slider_z: float) -> RigidBodyAssembly:
-    """A 100 x 40 x 20 mm guide, a 30 mm slider riding its top face, and a stop.
-
-    The slider's prismatic joint sets its height; at 15 mm its bottom face lies
-    exactly on the guide's top face. The stop is bolted to the guide and touches
-    the slider's +X face, but no joint connects the stop and the slider.
-    """
-    model = RigidBodyAssembly("guide_contact")
-    guide = model.rigid_body("guide")
-    guide.add(Box(0.1, 0.04, 0.02), name="rail")
-    slider = model.rigid_body("slider")
-    slider.add(Box(0.03, 0.03, 0.01), name="block")
-    stop = model.rigid_body("stop")
-    stop.add(Box(0.01, 0.03, 0.01), name="pad")
-    model.joint(
-        "slider_guide",
-        guide.at(JointFrame(xyz=(0.0, 0.0, slider_z))),
-        slider.at(JointFrame()),
-        dofs=(JointDOF(JointAxis.TRANS_X, limits=(-0.03, 0.0)),),
-    )
-    fixed(model, "stop_mount", guide, stop, xyz=(0.02, 0.0, 0.015))
-    return model
-
-
-def test_a_slider_touching_its_guide_is_joint_contact_not_a_collision() -> None:
-    ctx = TestContext(_guide_and_slider(0.015))
-    # The triangle test does see the touching faces as a collision...
-    assert ctx.expect_collision("guide", "slider")
-    # ...but between parts the slider_guide joint connects it is contact.
-    assert ctx.expect_no_collision("guide", "slider", name="guide_clear")
-    poses: list[Mapping[object, float]] = [{"slider_guide": x} for x in (-0.03, -0.015, 0.0)]
-    assert ctx.expect_no_collision_at_poses("guide", "slider", poses, name="guide_clear_cycle")
-
-    report = ctx.report()
-    assert report.failures == ()
-    (note,) = report.notes
-    assert "'guide' and 'slider'" in note and "'slider_guide'" in note
-    assert "in 4 check(s) (first: guide_clear)" in note
-
-    text = build_compile_report(status="success", test_report=report)["signals_text"]
-    assert "<failures>" not in text
-    assert "NOTE [joint_contact] Faces touching at a joint" in text
-    assert "Joint contact allowed: 'guide' and 'slider'" in text
-
-
-def test_the_same_contact_between_unjointed_parts_still_fails() -> None:
-    ctx = TestContext(_guide_and_slider(0.015))
-    assert ctx.expect_collision("slider", "stop")
-    assert not ctx.expect_no_collision("slider", "stop", name="stop_clear")
-    report = ctx.report()
-    assert [(failure.name, failure.kind) for failure in report.failures] == [
-        ("stop_clear", FailureKind.OVERLAP)
-    ]
-    assert report.notes == ()
-
-
-def test_half_a_millimetre_of_penetration_on_a_jointed_pair_still_fails() -> None:
-    ctx = TestContext(_guide_and_slider(0.0145))
-    assert not ctx.expect_no_collision("guide", "slider", name="guide_clear")
-    poses: list[Mapping[object, float]] = [{"slider_guide": x} for x in (-0.03, 0.0)]
-    assert not ctx.expect_no_collision_at_poses("guide", "slider", poses, name="cycle")
-    report = ctx.report()
-    assert [failure.name for failure in report.failures] == ["guide_clear", "cycle"]
-    assert report.notes == ()

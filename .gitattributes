@@ -1,4 +1,0 @@
-# Committed runs are evidence that the verifier re-checks: keep their bytes exactly
-# as the run wrote them. The planar and cam solvers store a SHA-256 of their task
-# file; line-ending conversion on checkout would break it on other platforms.
-docs/demo_runs/** -text

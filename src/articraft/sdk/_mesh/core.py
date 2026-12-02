@@ -297,7 +297,7 @@ def _check_holes_fit(outer: list[Vec2], holes: list[list[Vec2]]) -> None:
         return
 
     def section(ring: list[Vec2]) -> manifold3d.CrossSection:
-        return manifold3d.CrossSection(cast(Any, [np.asarray(ring, dtype=np.float64)]))
+        return manifold3d.CrossSection([np.asarray(ring, dtype=np.float64)])
 
     outline = section(outer)
     # Scale the tolerance to the profile, so the same check reads a millimetre

@@ -91,41 +91,11 @@ def recorded_artifact(run_dir: Path, relative: str) -> Path | None:
     return artifact if artifact.is_relative_to(run_dir.resolve()) and artifact.is_file() else None
 
 
-def last_attempt(run_dir: Path) -> Path | None:
-    """A failed run's newest numbered USDZ: the last attempt, which failed its checks."""
-    attempts = [
-        path for path in (run_dir / "result" / "usdz").glob("*.usdz") if path.stem.isdigit()
-    ]
-    return max(attempts, key=lambda path: int(path.stem), default=None)
-
-
-def run_history(output_dir: Path, *, depth: int = 3) -> list[tuple[str, Path, Record]]:
-    """Runs under ``output_dir`` as (folder group, run folder, record), newest first per group.
-
-    A folder holding record.json is a run and is not searched further (so a run's
-    workspace, or the original kept inside a re-check copy, is never listed).
-    Any other folder is a group, e.g. "eval/full", searched up to ``depth`` levels.
-    """
-    history: list[tuple[str, Path, Record]] = []
-
-    def visit(folder: Path, group: str, level: int) -> None:
-        runs: list[Path] = []
-        groups: list[Path] = []
-        with suppress(OSError):
-            for child in folder.iterdir():
-                if not child.is_dir() or child.is_symlink():
-                    continue
-                if (child / "record.json").is_file():
-                    runs.append(child)
-                elif level < depth:
-                    groups.append(child)
-        for path in sorted(runs, reverse=True):
-            with suppress(OSError, ValueError, TypeError):
-                history.append((group, path, Record.load(path / "record.json")))
-        for child in sorted(groups):
-            visit(child, f"{group}/{child.name}" if group else child.name, level + 1)
-
-    visit(output_dir, "", 1)
+def run_history(output_dir: Path) -> list[tuple[Path, Record]]:
+    history = []
+    for path in sorted(output_dir.glob("*/record.json"), reverse=True):
+        with suppress(OSError, ValueError, TypeError):
+            history.append((path.parent, Record.load(path)))
     return history
 
 

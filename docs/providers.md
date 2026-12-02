@@ -8,7 +8,7 @@ Set the API key for the provider that you want to use:
 
 | Provider | API key | Default model | Reference images |
 | --- | --- | --- | --- |
-| OpenAI | `OPENAI_API_KEY` | `gpt-6-luna` | Yes |
+| OpenAI | `OPENAI_API_KEY` | `gpt-6-astra` | Yes |
 | Anthropic | `ANTHROPIC_API_KEY` | `claude-sonnet-5` | Yes |
 | Gemini | `GEMINI_API_KEY` | `gemini-3.6-flash` | Yes |
 | OpenRouter | `OPENROUTER_API_KEY` | `nvidia/nemotron-3-ultra-550b-a55b:free` | No |
@@ -25,9 +25,8 @@ ANTHROPIC_API_KEY=your_key_here uv run articraft \
 
 ## Select a model
 
-OpenAI defaults to GPT-6 Luna, the lowest-cost GPT-6 model, with `high` reasoning
-effort; set `ARTICRAFT_REASONING_EFFORT=medium` to spend less. Select GPT-6 Astra or Sol
-with `--model gpt-6-astra` or `ARTICRAFT_MODEL=gpt-6-sol`:
+OpenAI defaults to GPT-6 Astra with `high` reasoning effort. Select GPT-6 Sol
+with `--model gpt-6-sol` or `ARTICRAFT_MODEL=gpt-6-sol`:
 
 ```shell
 uv run articraft --model gpt-6-sol "a folding chair"

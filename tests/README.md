@@ -54,13 +54,12 @@ never compile at all and can use either environment.
 ## Live tests
 
 A bare `uv run pytest -q` includes live generation. It reads `OPENAI_API_KEY`
-from the environment or `.env` and makes a paid call when a key is present; with no
-key, the live test skips. Use the offline command below for routine checks.
+from the environment or `.env`; missing credentials fail the live test.
 The live test uses the production turn budget. Scripted scenarios keep a
 shorter default so an unexpected extra turn fails quickly.
 
 ```bash
-uv run pytest -q                              # full suite; paid call if a key is set
+uv run pytest -q                              # full suite, including paid calls
 uv run pytest -q -m live                      # real generation only
 uv run pytest -q -m 'not live and not volume'  # no credentials needed
 ```
@@ -70,15 +69,6 @@ uv run pytest -q -m 'not live and not volume'  # no credentials needed
 `ci.yml` runs the tests that need no credentials on pull requests and main.
 `live-tests.yml` runs real model calls weekly and through `workflow_dispatch`
 using the `OPENAI_API_KEY` repository secret.
-
-The offline suite includes a verdict regression gate,
-`test_verdict_regression.py`. It recompiles every committed run under
-`docs/demo_runs/` with the current FULL verifier (no API calls) and compares the
-verdict, review reasons and failing checks with
-`tests/fixtures/expected_verdicts.json`. A pull request that changes a verdict
-on purpose regenerates the fixture with
-`uv run python tests/test_verdict_regression.py --write` and explains each
-change in its description.
 
 The `dist` job also builds the sdist/wheel on 3.11 and 3.12, runs
 `twine check`, installs the wheel into a clean venv, and smoke-tests the

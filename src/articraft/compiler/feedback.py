@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
@@ -146,8 +146,8 @@ def render_compile_signals(
     repeated: bool = False,
     failure_streak: int = 0,
 ) -> str:
-    failures = merge_repeated_signals(_failures(bundle.signals))
-    warnings = merge_repeated_signals(_ordered_signals(bundle.signals, "warning"))
+    failures = _failures(bundle.signals)
+    warnings = _ordered_signals(bundle.signals, "warning")
     notes = _ordered_signals(bundle.signals, "note")
     summary = bundle.summary
     if repeated and failures:
@@ -211,17 +211,6 @@ def _signals_from_report(report: dict[str, Any]) -> list[CompileSignal]:
         _warning_signal(str(item)) for item in report.get("warnings", []) if str(item).strip()
     ]
     signals += [_allowance_signal(str(a)) for a in report.get("allowances", []) if str(a).strip()]
-    signals += [
-        CompileSignal(
-            "note",
-            "joint_contact",
-            "NOTE_JOINT_CONTACT",
-            "Faces touching at a joint: allowed, not a collision.",
-            details=str(note),
-        )
-        for note in report.get("notes", [])
-        if str(note).strip()
-    ]
     signals += [_test_signal(f) for f in report.get("failures", [])]
     signals += [
         _test_signal({**finding, "source": "compiler"}, severity="warning")
@@ -725,105 +714,6 @@ def _signal_line(signal: CompileSignal) -> str:
             f"  {part}" if part else "" for part in signal.details.splitlines()
         )
     return line
-
-
-_PAIR_PREFIX = re.compile(r"pair=\(.*?\) shape_a=\S+ shape_b=\S+")
-_NUMBER = re.compile(r"\d+")
-_MAX_POSE_RUNS = 8
-
-
-def merge_repeated_signals(signals: list[CompileSignal]) -> list[CompileSignal]:
-    """Show a pair check that fails at many poses once, not once per pose.
-
-    A per-pose test loop gives one signal per pose, with the pose number anywhere in
-    the check name (``cycle_clear_ground_slider_017``, ``cycle_clearance_017_ground_slider``).
-    Signals with the same kind and summary on the same two shapes, whose check names
-    differ only in one number, become one entry: the worst pose's details plus where
-    in the cycle the overlap happens. A group whose names differ in more than one
-    number is left as it is. The counts in the summary line still count every check.
-    """
-    groups: dict[object, list[CompileSignal]] = {}
-    for signal in signals:
-        groups.setdefault(_repeat_key(signal) or signal, []).append(signal)
-    merged: list[CompileSignal] = []
-    for group in groups.values():
-        position = _pose_position(group) if len(group) > 1 else None
-        merged += group if position is None else [_merged(group, position)]
-    return merged
-
-
-def _numbers(signal: CompileSignal) -> list[int]:
-    return [int(number) for number in _NUMBER.findall(signal.check_name or "")]
-
-
-def _pose_position(group: list[CompileSignal]) -> int | None:
-    """Which number in the check names is the pose: the only one that varies."""
-    columns = list(zip(*(_numbers(signal) for signal in group), strict=True))
-    varying = [index for index, column in enumerate(columns) if len(set(column)) > 1]
-    return varying[0] if len(varying) == 1 else None
-
-
-def _pose_template(signal: CompileSignal, position: int) -> str:
-    """The check name with its pose number written as <pose>."""
-    count = iter(range(len(_numbers(signal))))
-    return _NUMBER.sub(
-        lambda match: "<pose>" if next(count) == position else match.group(0),
-        signal.check_name or "",
-    )
-
-
-def _repeat_key(signal: CompileSignal) -> tuple[str, ...] | None:
-    pair = _PAIR_PREFIX.match(signal.details)
-    name = signal.check_name or ""
-    if pair is None or not _NUMBER.search(name) or "\n" in signal.details:
-        return None
-    return (
-        signal.severity,
-        signal.kind,
-        signal.code,
-        signal.source,
-        signal.summary,
-        _NUMBER.sub("<n>", name),
-        pair.group(0),
-    )
-
-
-def _merged(group: list[CompileSignal], position: int) -> CompileSignal:
-    posed = sorted(((_numbers(signal)[position], signal) for signal in group), key=lambda x: x[0])
-    worst_pose, worst = max(posed, key=lambda item: _overlap_size(item[1].details))
-    poses = [pose for pose, _ in posed]
-    where = (
-        f"Same finding in {len(group)} checks ({_pose_template(worst, position)}) at poses "
-        f"{_pose_runs(poses)}: first pose {poses[0]}, last pose {poses[-1]}, worst at pose "
-        f"{worst_pose} ({worst.check_name}, details above)."
-    )
-    return replace(worst, details=f"{worst.details}\n{where}")
-
-
-def _overlap_size(details: str) -> tuple[float, float]:
-    """Rank findings by overlap volume, then depth; unparsable values rank lowest."""
-    return (_number(details, "overlap_volume"), _number(details, "max_depth"))
-
-
-def _number(details: str, field: str) -> float:
-    match = re.search(rf"\b{field}=([-+0-9.eE]+)", details)
-    try:
-        return float(match.group(1)) if match else float("-inf")
-    except ValueError:
-        return float("-inf")
-
-
-def _pose_runs(poses: list[int]) -> str:
-    runs: list[list[int]] = []
-    for pose in poses:
-        if runs and pose == runs[-1][1] + 1:
-            runs[-1][1] = pose
-        else:
-            runs.append([pose, pose])
-    text = [str(a) if a == b else f"{a}-{b}" for a, b in runs[:_MAX_POSE_RUNS]]
-    if len(runs) > _MAX_POSE_RUNS:
-        text.append("...")
-    return ", ".join(text)
 
 
 def _failures(

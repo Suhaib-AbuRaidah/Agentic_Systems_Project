@@ -940,15 +940,7 @@ def test_repeated_cancellation_waits_for_model_close(tmp_path) -> None:
     assert record.error == "generation cancelled"
 
 
-def test_cancellation_during_model_close_terminalizes_completed_run(monkeypatch, tmp_path) -> None:
-    # The fake compile keeps this test about cancellation. A real compile is a
-    # cold subprocess that can take longer than the wait below on a slow or cold
-    # machine (9-10 s seen on Windows), which made the test fail on timing alone.
-    monkeypatch.setattr(
-        agent_tools,
-        "TOOLS",
-        {"write": agent_tools.get("write"), "compile": compile_success_tool()},
-    )
+def test_cancellation_during_model_close_terminalizes_completed_run(tmp_path) -> None:
     close_started = asyncio.Event()
     release_close = asyncio.Event()
 
@@ -976,7 +968,7 @@ def test_cancellation_during_model_close_terminalizes_completed_run(monkeypatch,
                 run_id="cancel-during-close",
             )
         )
-        await asyncio.wait_for(close_started.wait(), timeout=5)
+        await asyncio.wait_for(close_started.wait(), timeout=10)
         record_path = tmp_path / "cancel-during-close" / "record.json"
         assert Record.load(record_path).status == "success"
 

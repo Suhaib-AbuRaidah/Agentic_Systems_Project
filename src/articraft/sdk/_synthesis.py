@@ -4,8 +4,7 @@
 NumPy + SciPy; no dynamics. A model implements batched FK and joint limits.
 The included URDF adapter supports arbitrary fixed/revolute/prismatic serial
 chains. It parameterizes joint-origin translations and rotations, not meshes.
-Adapted from the team's standalone nested-synthesis prototype (in git history
-before the product-polish branch). See the SDK trajectory reference
+Adapted from Project_extra_tools/synthesis.py. See the SDK trajectory reference
 for task inputs and limitations. Geometry is rebuilt by the authoring agent.
 """
 
