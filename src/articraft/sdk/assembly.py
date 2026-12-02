@@ -203,6 +203,7 @@ class GearMate:
     joint1: Joint
     ratio: float
     phase: float = 0.0
+    pitch_distance: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "name", _as_identifier(self.name, field_name="mate name"))
@@ -213,6 +214,10 @@ class GearMate:
             raise ValidationError("gear mate requires two distinct revolute joints")
         object.__setattr__(self, "ratio", _mate_ratio(self.ratio))
         object.__setattr__(self, "phase", _finite(self.phase, field_name="gear mate phase"))
+        if self.pitch_distance is not None:
+            object.__setattr__(
+                self, "pitch_distance", _positive(self.pitch_distance, "gear center distance")
+            )
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -225,6 +230,7 @@ class RackAndPinionMate:
     rack: Joint
     ratio: float
     offset: float = 0.0
+    pitch_distance: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "name", _as_identifier(self.name, field_name="mate name"))
@@ -236,6 +242,12 @@ class RackAndPinionMate:
         object.__setattr__(
             self, "offset", _finite(self.offset, field_name="rack-and-pinion offset")
         )
+        if self.pitch_distance is not None:
+            object.__setattr__(
+                self,
+                "pitch_distance",
+                _finite(self.pitch_distance, field_name="pinion axis offset"),
+            )
 
 
 Mate: TypeAlias = PathMate | GearMate | RackAndPinionMate
@@ -642,13 +654,16 @@ class RigidBodyAssembly:
         ratio: float | None = None,
         phase: float | None = None,
         offset: float | None = None,
+        pitch_distance: float | None = None,
     ) -> Mate:
         """Register a path, gear, or rack-and-pinion constraint definition."""
         definition: Mate
         if kind == "path":
             if not isinstance(endpoint0, BodyFrame) or not isinstance(endpoint1, RigidBody | str):
                 raise ValidationError("path mate requires a body.at(...) point and a curve body")
-            if curve is None or any(value is not None for value in (ratio, phase, offset)):
+            if curve is None or any(
+                value is not None for value in (ratio, phase, offset, pitch_distance)
+            ):
                 raise ValidationError("path mate requires only the curve option")
             body = self.get_rigid_body(endpoint1)
             if isinstance(endpoint1, RigidBody) and body is not endpoint1:
@@ -665,12 +680,14 @@ class RigidBodyAssembly:
             if kind == "gear":
                 if offset is not None:
                     raise ValidationError("gear mate uses phase for its angular offset")
-                definition = GearMate(name, joint0, joint1, ratio, 0.0 if phase is None else phase)
+                definition = GearMate(
+                    name, joint0, joint1, ratio, 0.0 if phase is None else phase, pitch_distance
+                )
             else:
                 if phase is not None:
                     raise ValidationError("rack-and-pinion mate uses a linear offset")
                 definition = RackAndPinionMate(
-                    name, joint0, joint1, ratio, 0.0 if offset is None else offset
+                    name, joint0, joint1, ratio, 0.0 if offset is None else offset, pitch_distance
                 )
         else:
             raise ValidationError(f"unknown mate kind: {kind!r}")

@@ -583,6 +583,8 @@ def _tool_label(call: dict[str, Any]) -> str:
         "synthesize_trajectory",
         "synthesize_planar_mechanism",
         "synthesize_cam_mechanism",
+        "synthesize_gear_pairs",
+        "synthesize_rack_and_pinion",
     }:
         target = str(args.get("task_path") or "")
     elif name == "exec_command":

@@ -43,12 +43,12 @@ Mark the relevant attachment frames adjustable in the planar task if their place
 
 ## Prepare, solve, and finalize
 
-1. Call `synthesize_rack_and_pinion` with `{"operation":"prepare","task_path":"rack.json"}`. Merge the returned `planar_fragment` into the planar task by radius key and transmission ID.
-2. Solve the complete joint graph with `synthesize_planar_mechanism`. Merge any [CAM fragment](44_cam_synthesis.md) into the same task in metres.
+1. Call `synthesize_rack_and_pinion` with `{"operation":"prepare","task_path":"rack.json"}`. Load the JSON at `fragment_path` and merge it into the [shared planar task](56_special_mechanisms.md) by radius key and transmission ID.
+2. Add any prepared CAM and gear-pair fragments to the same task in metres, then solve the complete joint graph with `synthesize_planar_mechanism`.
 3. Call `synthesize_rack_and_pinion` with `{"operation":"finalize","task_path":"rack.json","planar_result_path":"planar_output/<id>/result.json"}`. The same argument accepts a successful CAM result.
-4. Use construction data when the status is `ready`. For `repeat_planar_synthesis`, review the discrepancies and merge `realizable_planar_fragment` into the task. Rerun the same solver and finalize again.
+4. Load the construction report from `result_path`. Use it when the status is `ready`. For `repeat_planar_synthesis`, review the discrepancies and merge acceptable `realizable_planar_fragment` values into the task. Rerun the same solver and finalize again.
 
-For a pinion shared with a spur pair, use the same radius ID and revolute joint in both tasks. Declare the pitch radius once. Finalize the gear pairs against the same solve. Save their output and pass its workspace path as `gear_result_path` to the rack finalizer. The rack reuses the pinion's module, tooth count, pressure angle, and initial tooth rotation.
+For a pinion shared with a spur pair, use the same radius ID and revolute joint in both tasks. Declare the pitch radius once. Finalize the gear pairs against the same solve. Pass the gear finalizer's `result_path` directly as `gear_result_path` to the rack finalizer. The rack reuses the pinion's module, tooth count, pressure angle, and initial tooth rotation.
 
 Apply both realizable fragments if a shared gear requires another solve. Finalize the gear pairs again before finalizing the rack.
 

@@ -162,6 +162,7 @@ Pass the revolute joint followed by the prismatic joint.
 The equation is `rack_position = ratio * pinion_angle + offset`.
 The ratio is in meters per radian and the offset is in meters.
 Both mates require finite, nonzero ratios. Phase and offset default to zero.
+For planar mates, `pitch_distance` in meters adds a geometry constraint. For a gear pair it is the center distance. For a rack it is the signed distance from the guide to the pinion axis along the guide frame's positive Y direction. This includes any offset from the guide to the rack pitch line.
 
 This example drives one pinion and couples a wheel and a rack to it.
 The cylinders and block show the moving bodies.

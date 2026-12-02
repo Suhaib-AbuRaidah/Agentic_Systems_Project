@@ -54,16 +54,17 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if status == "solver_failed":
         return {"status": "error", "error": report.get("error", "planar solver failed")}
     print(
-        "[trajectory] Returning optimized planar geometry and validation to LLM",
+        "[trajectory] Returning planar synthesis report path and validation summary",
         file=sys.stderr,
         flush=True,
     )
     next_step = "Inspect failed constraints and revise the linkage or its initial geometry."
     if status == "success":
-        if report["mechanism"].get("cams"):
+        if report["mechanism"].get("cams") or report["mechanism"].get("transmissions"):
             next_step = (
-                "Pass result_path to synthesize_cam_mechanism with operation finalize to "
-                "construct and validate the prepared CAM profiles."
+                "Finalize any prepared CAM, gear-pair, and rack-and-pinion tasks against this "
+                "same result_path. For a shared gear and pinion, pass the gear finalization's "
+                "result_path to the rack finalizer as gear_result_path."
             )
         else:
             next_step = (
@@ -71,10 +72,15 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
                 "as one BodyFrame per task target, in order. Use the actual CAD features. "
                 "Omit it for driver-only tasks. Check clearance along the saved motion and compile."
             )
+    validation = dict(report["validation"])
+    for field in ("near_singular_samples", "continuation_failures"):
+        if field in validation:
+            validation[f"{field}_count"] = len(validation.pop(field))
     return {
         "status": "success" if status == "success" else "needs_revision",
-        "design_changes": report["design_changes"],
-        "validation": report["validation"],
+        "design_changes": report["design_changes"][:12],
+        "design_change_count": len(report["design_changes"]),
+        "validation": validation,
         "optimization": report["optimization"],
         "result_path": result.relative_to(root).as_posix(),
         "next_step": next_step,
@@ -86,8 +92,9 @@ TOOL = Tool(
     schema(
         "synthesize_planar_mechanism",
         "Fit a planar joint graph with loops, transmissions, or prepared CAMs to sampled motion. "
-        "Uses a workspace JSON in metres and radians. Returns optimized local geometry, motion "
-        "and validation. Read docs/sdk/common/43_planar_synthesis.md. Run by itself.",
+        "Uses a workspace JSON in metres and radians. Returns a saved result path and a compact "
+        "validation summary. Use one shared solve for all prepared mechanisms. Read "
+        "docs/sdk/common/43_planar_synthesis.md.",
         {
             "task_path": {"type": "string", "description": "Mechanism task JSON in the workspace."},
             "timeout_seconds": {"type": "number", "description": "Default 180, maximum 900."},

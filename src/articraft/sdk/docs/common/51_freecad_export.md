@@ -76,4 +76,5 @@ The curve lives under its owning body. `ChildFrame` stores the body-local point 
 Placements and linear values use millimeters. Angular values use degrees, and duration uses seconds.
 `LimitedAxes`, `LowerLimits`, and `UpperLimits` have matching indices. Other `FreeAxes` are unbounded.
 Gear phase uses degrees. Rack ratio uses millimeters per degree and its offset uses millimeters.
+An optional `PitchDistance` stores gear center spacing or signed pinion-to-guide separation in millimeters. The rack guide's positive local Y axis sets the sign.
 Angular limits and drive positions retain values beyond one revolution.

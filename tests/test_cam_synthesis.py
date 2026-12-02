@@ -96,7 +96,7 @@ def test_cam_tool_builds_and_compiles_saved_motion(
         task.write_text(json.dumps({"units": "mm", "cams": [definition]}))
         prep = run(tool.run(context, {"operation": "prepare", "task_path": task.name}))
         assert prep["status"] == "prepared"
-        fragment = prep["planar_fragment"]
+        fragment = json.loads((workspace / prep["fragment_path"]).read_text())
         spec["cams"] = fragment["cams"]
         spec["geometry_constraints"].extend(fragment["geometry_constraints"])
         planar_task = workspace / "planar.json"
@@ -120,12 +120,12 @@ def test_cam_tool_builds_and_compiles_saved_motion(
         assert feedback["status"] == "ready", feedback
         assert feedback["registered_for_compile"]
         assert planar_report.read_bytes() == original
+        result = json.loads((workspace / feedback["result_path"]).read_text())
         assert next(
             change["optimized"]
-            for change in feedback["design_changes"]
+            for change in result["design_changes"]
             if change["path"] == "bodies.rotor.frames.shaft.x"
         ) == pytest.approx(0, abs=1e-5)
-        result = json.loads((workspace / feedback["result_path"]).read_text())
         assert result["motion"] == json.loads(original)["motion"]
         assert result["optimization"] == json.loads(original)["optimization"]
     else:
@@ -133,10 +133,10 @@ def test_cam_tool_builds_and_compiles_saved_motion(
         feedback = run(tool.run(context, {"task_path": task.name}))
         assert feedback["status"] == "success", feedback
 
-    assert feedback["validation"]["cam_contact_pass"]
-    assert feedback["design_changes"][0]["optimized"] == pytest.approx(0, abs=0.001)
     saved = workspace / feedback["result_path"]
     report = json.loads(saved.read_text())
+    assert report["validation"]["cam_contact_pass"]
+    assert report["design_changes"][0]["optimized"] == pytest.approx(0, abs=0.001)
     geometry = report["cam_geometry"]
     assert len(geometry["profile_xy_local"]) == 720
     thickness = build_cam_solid(report).bounding_box().size.Z

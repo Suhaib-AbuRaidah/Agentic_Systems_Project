@@ -40,7 +40,7 @@ Write CAM definitions in a workspace JSON file. Use the same length units as the
 - `angular_samples` ranges from 180 to 8192. `motion_substeps` requests up to 32 saved intermediate poses per waypoint interval and defaults to 4.
 - Optional profile fields include `numerical_inset`, `smoothing_sigma_bins`, and `max_pressure_angle_deg`. The penetration tolerance bounds the square root of overlap area.
 
-Call `synthesize_cam_mechanism` with `{"operation":"prepare","task_path":"cams.json"}`. Merge `planar_fragment` into the [planar task](43_planar_synthesis.md). Append `cams` and `geometry_constraints`, and take the larger `verify_substeps` value across inputs. Keep the joint graph, targets, drives, and any transmission fragments.
+Call `synthesize_cam_mechanism` with `{"operation":"prepare","task_path":"cams.json"}`. Load the JSON at `fragment_path` and merge it into the [shared planar task](56_special_mechanisms.md). Append `cams` and `geometry_constraints`, and take the larger `verify_substeps` value across inputs. Keep the joint graph, targets, drives, and any transmission fragments.
 
 ### What each stage checks
 
@@ -52,7 +52,7 @@ Finalize constructs the unknown contour by sweeping the follower footprints thro
 
 1. Call `synthesize_planar_mechanism` with the merged task. Prepared CAM declarations allow a joint tree with guided followers.
 2. Pass the successful solve to `synthesize_cam_mechanism` with `{"operation":"finalize","task_path":"cams.json","planar_result_path":"planar_output/<id>/result.json"}`.
-3. Read the finalization status. `ready` means all CAM profiles passed their sampled checks. `needs_revision` includes diagnostics per CAM.
+3. Read the finalization status. `ready` means all CAM profiles passed their sampled checks. For `needs_revision`, read `validation.cams` in the result file.
 4. Load `result_path` from Python. It contains the external solve's mechanism and motion, profiles in `cam_geometries`, and the post-solve checks in `validation.cams`.
 
 The tool registers the finalized result for compile when it can verify the original planar task. It can infer that path from a recent solve in the workspace. Pass `planar_task_path` explicitly when using another saved solve with a task digest. Finalization can also produce a profile file from solver results supplied directly.
@@ -82,7 +82,7 @@ Declare one `BodyFrame` in `cam_targets` per planar target, in task order. Use t
 
 Use [FCStd](51_freecad_export.md) to solve the rebuilt assembly with native mates. Compile adds the synthesized transmissions and one path mate per CAM. The path tracks the center of a circular roller along an outward offset of the disc profile. Compilation checks the resulting target poses and each roller's gap and penetration.
 
-This workflow requires one circular roller per CAM and a unique ground revolute joint for each shaft. Each shaft needs a prescribed drive or a transmission connection to one. The number of free coordinates must equal the number of independent drives plus roller contacts before adding the path mates. Use the saved poses for mechanisms with other footprint types or multiple followers on one CAM.
+The native workflow supports one circular roller per CAM, including multiple CAMs and CAMs on carriers or transmission-driven shafts. It checks drive independence against the assembled joints, transmissions, and roller paths. With mixed CAM and transmission synthesis, `artifact_format="auto"` selects FCStd. The saved-pose workflow supports other footprint types or multiple followers on one CAM.
 
 ## Legacy standalone workflow
 

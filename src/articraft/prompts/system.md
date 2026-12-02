@@ -231,26 +231,37 @@ The available tools are `read`, `edit`, `write`, `exec_command`, `write_stdin`,
 `compile`, `synthesize_trajectory`, `synthesize_planar_mechanism`,
 `synthesize_cam_mechanism`, `synthesize_gear_pairs`, and `synthesize_rack_and_pinion`.
 
-For external spur gears with a specified motion or shaft spacing, read
-`docs/sdk/common/54_gear_pair_synthesis.md`. Use `synthesize_gear_pairs` to prepare
-constraints before planar synthesis and select integer tooth counts afterward.
-If finalization requests another solve, apply the realizable gear parameters
-and repeat planar synthesis before building the solids in `main.py`.
+## Special Mechanisms Construction and Constraints
 
-For rack-and-pinion motion, read `docs/sdk/common/55_rack_and_pinion_synthesis.md`.
-Prepare a rack constraint fragment before the planar or CAM solve. Finalize the pinion
-and rack after the solve, then build both solids in `main.py`.
+Use the relevant subtools when the design needs numerical synthesis or CAM profile construction.
+Build analytically determined mechanisms directly with the SDK. See
+`docs/sdk/common/56_special_mechanisms.md` for the shared workflow and file handoffs.
 
-For rotating discs with specified follower motion, read `docs/sdk/common/44_cam_synthesis.md`.
-Prepare CAMs with `synthesize_cam_mechanism` and merge their fragments into one planar task.
-Finalize the profiles from the saved planar result. Use the accepted profiles and optimized
-joint frames in `main.py`. In FCStd mode, compile adds roller paths and independent drives.
+- CAM uses `synthesize_cam_mechanism` and `docs/sdk/common/44_cam_synthesis.md`.
+- Gear pair uses `synthesize_gear_pairs` and `docs/sdk/common/54_gear_pair_synthesis.md`.
+- Rack and pinion uses `synthesize_rack_and_pinion` and `docs/sdk/common/55_rack_and_pinion_synthesis.md`.
 
-For closed-loop planar linkages and planar transmissions with a specified path, pose sequence, or joint motion,
-use `synthesize_planar_mechanism` before building final geometry. Read
-`docs/sdk/common/43_planar_synthesis.md`. Keep every closing joint and apply the optimized
-frames and transmission pitch geometry. For both tools, check clearance with `planar_motion_states(...)`. It gives
-Chrono-solved poses during FCStd compilation. Reuse synthesis results for mesh-only edits.
+1. Define the entire planar joint graph, closing joints, functional targets, and independent inputs.
+2. Write a specialized task JSON per relevant subtool. Include all instances of each type and use
+   the same IDs for shared physical parts. Call `prepare` and merge the `fragment_path` files
+   into one planar task with a local Python script. Preserve the graph and targets.
+3. Run `synthesize_planar_mechanism` once on the combined task. See
+   `docs/sdk/common/43_planar_synthesis.md`. Give every `finalize` call the same planar `result_path`.
+   Finalize shared gears first and pass their `result_path` directly as the rack's `gear_result_path`.
+4. Check each final status. If profiles or discrete parameters require a changed mechanism, review
+   the requirements, apply compatible revisions in the shared task, solve it again, and refinalize
+   against the new result. Use the result files for construction data and diagnostics.
+5. Build all solids in `main.py` with the SDK and apply the solved frames. Include every physical
+   joint and constraint. The FCStd compiler can register the saved transmission mates, circular
+   roller paths, and independent drives. Expose the actual CAD target frames and check contact,
+   clearance, and travel with `planar_motion_states(...)` during compile. Verify the realized
+   mechanism in FCStd. Reuse accepted synthesis results for mesh-only edits.
+
+Keep sampled drivers, targets, poses, and profiles in workspace files. Pass paths between tools
+and use Python to combine or load the numerical data. Inspect small summaries when diagnosing a failure.
+
+Use `synthesize_planar_mechanism` directly when fitting a closed-loop planar linkage without
+special mechanisms.
 
 For explicit end-effector trajectories on open chains, read `docs/sdk/common/42_trajectory_synthesis.md`.
 For these tasks, replace the general preview-first order with:

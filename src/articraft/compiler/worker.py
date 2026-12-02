@@ -245,19 +245,31 @@ def _compile_workspace(
                 raise ValueError(
                     "Advanced assembly mates require FCStd. Use artifact_format='auto' or 'fcstd'."
                 )
-            use_freecad = artifact_format == "fcstd" or bool(object_model.mates)
             synthesis = None
             stations = ()
             times = None
             contact = None
-            if use_freecad and request is not None and is_planar:
+            if (
+                request is not None
+                and is_planar
+                and (kind == "cam" or artifact_format == "fcstd" or object_model.mates)
+            ):
+                task_path, output_path = _synthesis_paths(workspace, request)
+                synthesis = load_planar_result(
+                    task_path, output_path / "result.json", cam=kind == "cam", cam_task=cam_task
+                )
+            mixed_cam = kind == "cam" and bool(
+                synthesis and synthesis.get("mechanism", {}).get("transmissions")
+            )
+            if mixed_cam and artifact_format == "usdz":
+                raise ValueError(
+                    "Mixed CAM and transmission synthesis needs FCStd for independent verification."
+                )
+            use_freecad = artifact_format == "fcstd" or bool(object_model.mates) or mixed_cam
+            if use_freecad and synthesis is not None:
                 from articraft.sdk.cam import apply_cam_motions
 
-                task_path, output_path = _synthesis_paths(workspace, request)
                 with tracker.phase(f"building native constraints for {kind} synthesis"):
-                    synthesis = load_planar_result(
-                        task_path, output_path / "result.json", cam=kind == "cam", cam_task=cam_task
-                    )
                     if synthesis["status"] != "success":
                         raise MotionValidationError(f"Use a successful {kind} synthesis result")
                     if kind == "cam":

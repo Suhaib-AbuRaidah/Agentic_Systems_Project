@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from articraft.agent.tools._core import Tool, ToolContext, schema, workspace_path
+from articraft.agent.tools._mechanism_files import save_mechanism_json
 from articraft.agent.tools._solver_worker import run_solver_worker
 
 
@@ -60,7 +61,14 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if operation == "prepare":
         from articraft.sdk.special_mechanisms.cam import prepare_cam_mechanism
 
-        return prepare_cam_mechanism(json.loads(task.read_text()))
+        prepared = prepare_cam_mechanism(json.loads(task.read_text()))
+        return {
+            "status": prepared["status"],
+            "fragment_path": save_mechanism_json(
+                root, "cam_output", "planar_fragment.json", prepared["planar_fragment"]
+            ),
+            "post_solve_checks": prepared["post_solve_checks"],
+        }
     timeout = float(args.get("timeout_seconds", 180))
     if not math.isfinite(timeout) or not 0 < timeout <= 900:
         raise ValueError("timeout_seconds must be positive and at most 900")
@@ -117,6 +125,20 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
     success = report["status"] == "success"
     validation = report["validation"]
+    result_path = result.relative_to(root).as_posix()
+    if operation == "finalize":
+        return {
+            "status": "ready" if success else "needs_revision",
+            "result_path": result_path,
+            "registered_for_compile": source_task is not None,
+            "next_step": (
+                "Use the saved CAM profiles and optimized joint geometry in main.py, "
+                "and define cam_targets from the actual CAD features."
+                if success
+                else "Inspect validation.cams in result_path. Revise the CAM profile requirements "
+                "or repeat the shared planar solve if the mechanism must change."
+            ),
+        }
     geometries = {
         name: {
             key: data[key] for key in ("cam_body", "center_local_xy", "thickness", "bore_radius")
@@ -125,9 +147,7 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     }
     checks = {name: _cam_summary(data) for name, data in validation["cams"].items()}
     response = {
-        "status": ("ready" if operation == "finalize" else "success")
-        if success
-        else "needs_revision",
+        "status": "success" if success else "needs_revision",
         "units": report["mechanism"]["units"],
         "design_changes": report["design_changes"],
         "body_local_dimensions": report["body_local_dimensions"],
@@ -140,7 +160,7 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             "cams": checks,
             "warnings": validation["warnings"],
         },
-        "result_path": result.relative_to(root).as_posix(),
+        "result_path": result_path,
         "registered_for_compile": source_task is not None,
         "next_step": (
             "Use the saved result to build the cam profiles and optimized joint geometry. Define "
@@ -163,6 +183,7 @@ TOOL = Tool(
     schema(
         "synthesize_cam_mechanism",
         "Prepare disc CAM constraints, then finalize swept profiles from a saved planar solve. "
+        "Returns workspace paths to the fragment or profile report. "
         "Omit operation for the legacy single-CAM workflow. Read docs/sdk/common/44_cam_synthesis.md. "
         "Build solids in main.py.",
         {

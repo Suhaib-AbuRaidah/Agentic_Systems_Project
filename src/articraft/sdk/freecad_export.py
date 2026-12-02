@@ -236,6 +236,9 @@ def _definition(resolved: ResolvedRigidBodyAssembly, scratch: Path) -> dict[str,
                     "joint1": mate.joint1.name,
                     "ratio": mate.ratio,
                     "phase": math.degrees(mate.phase),
+                    "pitch_distance": None
+                    if mate.pitch_distance is None
+                    else mate.pitch_distance * _MM_PER_M,
                 }
             )
         else:
@@ -247,6 +250,9 @@ def _definition(resolved: ResolvedRigidBodyAssembly, scratch: Path) -> dict[str,
                     "joint1": mate.rack.name,
                     "ratio": math.radians(mate.ratio * _MM_PER_M),
                     "offset": mate.offset * _MM_PER_M,
+                    "pitch_distance": None
+                    if mate.pitch_distance is None
+                    else mate.pitch_distance * _MM_PER_M,
                 }
             )
 

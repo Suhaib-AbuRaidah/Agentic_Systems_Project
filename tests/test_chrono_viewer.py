@@ -162,13 +162,11 @@ assert math.isclose(trace.latest, 0.01 * math.sin(0.8), abs_tol=1e-10)
 point_count = len(trace.points)
 assert point_count > 3
 
-old_links = [int(link.this) for link, _ in engine.temporary]
 assert not session.set_position("input.rotZ", 0.7)
 assert "limit:output.rotZ" in session.diagnostic
 assert session.residuals["limit:output.rotZ"] > 0
 assert session.valid["time"] == engine.system.GetChTime() == 1
 assert math.isclose(wheel.GetRot().e3, -math.sin(0.4), abs_tol=1e-10)
-assert [int(link.this) for link, _ in engine.temporary] == old_links
 assert len(trace.points) == point_count
 assert session.set_position("input.rotZ", 0.25)
 assert not session.diagnostic
@@ -194,7 +192,8 @@ for local_camera, expected_edges in (((0, 0, 0.1), 4), ((0.1, 0.1, 0.1), 6)):
         # Face diagonals change two coordinates. The silhouette uses only cube edges.
         delta = b - a
         assert sum(abs(v) > 0.01 for v in (delta.x, delta.y, delta.z)) == 1
-assert engine.system.GetNumLinks() >= 4
+assert not engine.temporary
+assert session.residuals["transmission:gears"] < 1e-10
 assert engine.system.GetNumContacts() == 0
 assert session.reset()
 assert engine.bodies["wheel"] is wheel and session.valid["time"] == 0

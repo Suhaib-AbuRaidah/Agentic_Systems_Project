@@ -14,6 +14,8 @@ Keep exact names and numbers.
 
 Keep important files, exact symbols, completed work, and current work. Point to
 files instead of copying code.
+Keep the shared planar task and result paths, prepared fragments, and latest
+special-mechanism finalization paths and statuses when they apply.
 
 ## Validation
 
