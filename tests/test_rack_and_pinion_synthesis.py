@@ -147,10 +147,11 @@ def test_workspace_tool_outputs_a_rebased_sdk_mate(tmp_path: Path) -> None:
     args = {"operation": "prepare", "task_path": "rack.json"}
     prepared = run(tool.run(context, args))
     assert prepared["status"] == "prepared"
-    assert prepared["planar_fragment"]["pitch_radii"] == pytest.approx({"pinion": 0.018})
+    fragment = json.loads((workspace / prepared["fragment_path"]).read_text())
+    assert fragment["pitch_radii"] == pytest.approx({"pinion": 0.018})
     planar = rack_plan()
     add_rack_branch(planar)
-    merge_fragment(planar, prepared["planar_fragment"])
+    merge_fragment(planar, fragment)
     (workspace / "planar.json").write_text(json.dumps(planar))
     solved = run(get("synthesize_planar_mechanism").run(context, {"task_path": "planar.json"}))
     assert solved["status"] == "success", solved
@@ -160,6 +161,7 @@ def test_workspace_tool_outputs_a_rebased_sdk_mate(tmp_path: Path) -> None:
         )
     )
     assert finalized["status"] == "ready"
+    finalized = json.loads((workspace / finalized["result_path"]).read_text())
     model = RigidBodyAssembly("rack_mate")
     for name in ("input", "rack", "ground"):
         model.rigid_body(name).add(Box(0.003, 0.003, 0.002), name="test_shape")

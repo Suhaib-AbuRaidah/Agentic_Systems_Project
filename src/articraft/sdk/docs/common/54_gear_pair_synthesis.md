@@ -44,10 +44,10 @@ Use the same gear ID in every pair that shares a physical gear. Each connected m
 
 ## Prepare, solve, and finalize
 
-1. Call `synthesize_gear_pairs` with `{"operation":"prepare","task_path":"gears.json"}`. The tool returns `status: prepared` and a `planar_fragment`.
-2. Merge the fragment's `pitch_radii` map and `transmissions` list into the [planar task](43_planar_synthesis.md). Add the bodies, joints, and motion to that task. Use distinct IDs for unrelated constraints. A cooperating transmission can use a gear ID as its pitch radius reference.
+1. Call `synthesize_gear_pairs` with `{"operation":"prepare","task_path":"gears.json"}`. The tool returns `status: prepared` and a `fragment_path` pointing to the workspace JSON.
+2. Merge the fragment's `pitch_radii` map and `transmissions` list into the [shared planar task](56_special_mechanisms.md). Add the bodies, joints, and motion to that task. Use distinct IDs for unrelated constraints. A cooperating transmission can use a gear ID as its pitch radius reference.
 3. Run `synthesize_planar_mechanism`. Pass its successful result to `synthesize_gear_pairs` with `{"operation":"finalize","task_path":"gears.json","planar_result_path":"planar_output/<id>/result.json"}`.
-4. Read the final status. Use `ready` construction parameters with the verified planar result. If the tool returns `repeat_planar_synthesis`, merge `realizable_planar_fragment` by key and transmission ID. Then rerun planar synthesis and finalize again.
+4. Load the construction report from `result_path`. Use `ready` construction parameters with the verified planar result. For `repeat_planar_synthesis`, inspect the discrepancies and merge acceptable `realizable_planar_fragment` values by key and transmission ID. Then rerun planar synthesis and finalize again.
 
 Preserve the other constraints when merging a fragment. The realizable fragment fixes the selected pitch radii, including shared references used by other transmissions. `requirement_deviations` identifies any prescribed values or bounds that conflict with the selected geometry. Review those differences before adopting the candidate. `incompatible` means the specified modules, tooth counts, and bores admit no construction.
 

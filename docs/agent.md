@@ -43,8 +43,12 @@ The model has these local tools:
 - `edit` and `write` change workspace files.
 - `exec_command` and `write_stdin` run short local inspections.
 - `compile` builds, checks, and exports the current object.
-- `synthesize_trajectory`, `synthesize_planar_mechanism`, and `synthesize_cam_mechanism`
-  prepare motion tasks and register their results for compile verification.
+- `synthesize_trajectory` and `synthesize_planar_mechanism` solve motion tasks and register
+  their results for compile verification.
+- **Special Mechanisms Construction and Constraints** groups `synthesize_cam_mechanism`,
+  `synthesize_gear_pairs`, and `synthesize_rack_and_pinion`. Each has a specialized prepare
+  and finalize workflow. They exchange workspace files with one shared planar solve. See the
+  [SDK workflow](../src/articraft/sdk/docs/common/56_special_mechanisms.md).
 
 Independent read operations can run at the same time. File changes, shell commands, and compile
 operations run in sequence. Tool paths stay in the run workspace. Read operations can also use

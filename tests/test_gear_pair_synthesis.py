@@ -68,11 +68,10 @@ def test_registered_subtool_prepares_and_finalizes_a_workspace_task(tmp_path: Pa
     (workspace / "gears.json").write_text(json.dumps(gear_task()))
     prepared = run(tool.run(context, args))
     assert prepared["status"] == "prepared"
-    assert prepared["planar_fragment"]["pitch_radii"] == pytest.approx(
-        {"pinion": 0.02, "wheel": 0.03}
-    )
+    fragment = json.loads((workspace / prepared["fragment_path"]).read_text())
+    assert fragment["pitch_radii"] == pytest.approx({"pinion": 0.02, "wheel": 0.03})
     planar = gear_spec()
-    merge_fragment(planar, prepared["planar_fragment"])
+    merge_fragment(planar, fragment)
     (workspace / "planar.json").write_text(json.dumps(planar))
     report = run(get("synthesize_planar_mechanism").run(context, {"task_path": "planar.json"}))
     assert report["status"] == "success", report
@@ -82,6 +81,7 @@ def test_registered_subtool_prepares_and_finalizes_a_workspace_task(tmp_path: Pa
         )
     )
     assert finalized["status"] == "ready", finalized
+    finalized = json.loads((workspace / finalized["result_path"]).read_text())
     assert finalized["requirement_deviations"] == []
     gears = finalized["gears"]
     pinion = gears["pinion"]["build_spur_gear"]
@@ -105,6 +105,22 @@ def test_registered_subtool_prepares_and_finalizes_a_workspace_task(tmp_path: Pa
     assert mate.ratio == pytest.approx(pair["ratio"])
     assert mate.phase == pytest.approx(pair["rebased_phase_rad"], abs=1e-8)
     assert (workspace / "main.py").read_bytes() == main
+
+    (workspace / "stock_gears.json").write_text(json.dumps(gear_task() | {"modules": [0.004]}))
+    repeat = run(
+        tool.run(
+            context,
+            {
+                "operation": "finalize",
+                "task_path": "stock_gears.json",
+                "planar_result_path": report["result_path"],
+            },
+        )
+    )
+    assert repeat["status"] == "repeat_planar_synthesis", repeat
+    revision = json.loads((workspace / repeat["result_path"]).read_text())
+    assert revision["requirement_deviations"]
+    assert revision["realizable_planar_fragment"]["pitch_radii"] != fragment["pitch_radii"]
 
 
 def test_adjustable_ratio_and_spacing_are_solved_as_bounds() -> None:

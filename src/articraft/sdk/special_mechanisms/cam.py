@@ -121,6 +121,9 @@ def finalize_cam_mechanism(
     mechanism = planar_result["mechanism"]
     if mechanism.get("units", "m") != task.units:
         raise SpecificationError("CAM task and planar result must use the same length units")
+    prepared_ids = {record["id"] for record in mechanism.get("cams", ())}
+    if prepared_ids and prepared_ids != task.profiles.keys():
+        raise SpecificationError("Finalize all CAM IDs from the shared planar result together")
     task.validate_graph(mechanism)
     motion = planar_result["motion"]
     if not allow_unverified:

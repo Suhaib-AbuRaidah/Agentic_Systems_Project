@@ -93,6 +93,7 @@ Read the reference for your next task.
 - Gear and rack geometry uses `docs/sdk/common/53_gear_geometry.md`.
 - Spur pair sizing uses `docs/sdk/common/54_gear_pair_synthesis.md`.
 - Rack sizing uses `docs/sdk/common/55_rack_and_pinion_synthesis.md`.
+- Compose CAMs, gear pairs, and racks with `docs/sdk/common/56_special_mechanisms.md`.
 - Read `docs/sdk/mesh/00_mesh_geometry.md` for mesh editing and solid builders.
 - Read `docs/sdk/mesh/10_profiles.md` for profiles and curve samples.
 - Read `docs/sdk/mesh/20_wires_and_sweeps.md` for wires, pipes, and sweeps.

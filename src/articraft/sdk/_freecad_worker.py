@@ -151,6 +151,8 @@ def _write_objects(document: Any, data: dict[str, Any], scratch: Path) -> None:
                 _properties(obj, ("Float", "Phase", item["phase"]))
             else:
                 _properties(obj, ("Float", "Offset", item["offset"]))
+            if item.get("pitch_distance") is not None:
+                _properties(obj, ("Float", "PitchDistance", item["pitch_distance"]))
 
     for item in data["drives"]:
         obj = _record(document, groups["Drives"], item["name"], "Drive_")
@@ -329,17 +331,28 @@ def _recover(path: Path) -> dict[str, Any]:
             elif obj.MateType in {"Gear", "RackAndPinion"}:
                 gear = obj.MateType == "Gear"
                 j0, j1 = obj.Joint0.ArticraftName, obj.Joint1.ArticraftName
-                (a0,) = joints[j0]["axes"]
-                (a1,) = joints[j1]["axes"]
-                if not a0.startswith("rot") or a1.startswith("rot") != gear or obj.Ratio == 0:
+                first_axes, second_axes = joints[j0]["axes"], joints[j1]["axes"]
+                offset = math.radians(obj.Phase) if gear else obj.Offset / 1000
+                pitch = obj.PitchDistance / 1000 if hasattr(obj, "PitchDistance") else None
+                if (
+                    len(first_axes) != 1
+                    or len(second_axes) != 1
+                    or not first_axes[0].startswith("rot")
+                    or second_axes[0].startswith("rot") != gear
+                    or obj.Ratio == 0
+                    or not math.isfinite(obj.Ratio)
+                    or not math.isfinite(offset)
+                    or (pitch is not None and (not math.isfinite(pitch) or (gear and pitch <= 0)))
+                ):
                     raise ValueError(f"Invalid transmission {obj.ArticraftName!r}")
                 transmissions.append(
                     {
                         "name": obj.ArticraftName,
-                        "input": f"{j0}.{a0}",
-                        "output": f"{j1}.{a1}",
+                        "input": f"{j0}.{first_axes[0]}",
+                        "output": f"{j1}.{second_axes[0]}",
                         "ratio": obj.Ratio if gear else obj.Ratio * (180 / math.pi / 1000),
-                        "offset": math.radians(obj.Phase) if gear else obj.Offset / 1000,
+                        "offset": offset,
+                        **({"pitch_distance": pitch} if pitch is not None else {}),
                     }
                 )
             else:

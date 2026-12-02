@@ -91,6 +91,7 @@ class ChronoKinematics:
         samples: int = 361,
         duration: float | None = None,
         times: Sequence[float] | None = None,
+        check_drives: bool = False,
     ) -> tuple[KinematicSample, ...]:
         """Solve stored drives from the reference pose, stopping at the first failure."""
         if not isinstance(samples, int) or isinstance(samples, bool) or samples < 2:
@@ -100,7 +101,7 @@ class ChronoKinematics:
             schedule = [_finite(value, "simulation time") for value in times]
             if not schedule or schedule[0] != 0 or any(a >= b for a, b in pairwise(schedule)):
                 raise ValidationError("Simulation times must start at zero and strictly increase")
-            return self._simulate_times(schedule)
+            return self._simulate_times(schedule, check_drives=check_drives)
         if duration is None and not drives:
             return tuple(map(_sample, self._solve([(0.0, {})])))
         end = (
@@ -108,13 +109,19 @@ class ChronoKinematics:
             if duration is None
             else _positive(duration, "duration")
         )
-        return self._simulate_times([end * index / (samples - 1) for index in range(samples)])
+        return self._simulate_times(
+            [end * index / (samples - 1) for index in range(samples)], check_drives=check_drives
+        )
 
-    def _simulate_times(self, times: Sequence[float]) -> tuple[KinematicSample, ...]:
+    def _simulate_times(
+        self, times: Sequence[float], *, check_drives: bool
+    ) -> tuple[KinematicSample, ...]:
         requested = set(times)
         return tuple(
             _sample(result)
-            for result in self._solve(_drive_steps(self._model["drives"], times))
+            for result in self._solve(
+                _drive_steps(self._model["drives"], times), check_drives=check_drives
+            )
             if result["time"] in requested or result.get("diagnostic")
         )
 
@@ -141,12 +148,22 @@ class ChronoKinematics:
         self,
         steps: list[tuple[float, dict[str, float]]],
         seed: dict[str, Any] | None = None,
+        *,
+        check_drives: bool = False,
     ) -> list[dict[str, Any]]:
         with TemporaryDirectory(prefix="articraft-chrono-") as temporary:
             request = Path(temporary) / "request.json"
             response = Path(temporary) / "response.json"
             request.write_text(
-                json.dumps({"model": self._model, "steps": steps, "seed": seed}, allow_nan=False),
+                json.dumps(
+                    {
+                        "model": self._model,
+                        "steps": steps,
+                        "seed": seed,
+                        "check_drives": check_drives,
+                    },
+                    allow_nan=False,
+                ),
                 encoding="utf-8",
             )
             _run_native(self._python, "_chrono_worker.py", request, response)

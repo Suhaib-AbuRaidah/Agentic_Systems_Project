@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from articraft.agent.tools._core import Tool, ToolContext, schema, workspace_path
+from articraft.agent.tools._mechanism_files import save_mechanism_json
 
 
 async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -20,7 +21,16 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Rack-and-pinion task JSON does not exist")
     specification = json.loads(task.read_text())
     if operation == "prepare":
-        return prepare_rack_and_pinion(specification)
+        prepared = prepare_rack_and_pinion(specification)
+        return {
+            "status": prepared["status"],
+            "fragment_path": save_mechanism_json(
+                context.workspace,
+                "rack_output",
+                "planar_fragment.json",
+                prepared["planar_fragment"],
+            ),
+        }
     if "planar_result_path" not in args:
         raise ValueError("finalize requires planar_result_path")
     result = workspace_path(context.workspace, str(args["planar_result_path"]))
@@ -35,12 +45,21 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     finalized = finalize_rack_and_pinion(
         specification, json.loads(result.read_text()), gear_selection
     )
+    response = {
+        "status": finalized["status"],
+        "result_path": save_mechanism_json(
+            context.workspace, "rack_output", "result.json", finalized
+        ),
+    }
+    if "reason" in finalized:
+        response["reason"] = finalized["reason"]
     if finalized["status"] == "repeat_planar_synthesis":
-        finalized["next_step"] = (
-            "Review requirement deviations and rolling residuals. Apply the realizable fragment, "
-            "rerun planar or CAM synthesis, then finalize again before building the solids."
+        response["next_step"] = (
+            "Read requirement deviations and rolling residuals in result_path. If the candidate "
+            "meets the requirements, merge its realizable_planar_fragment, repeat the shared "
+            "planar solve, and finalize again."
         )
-    return finalized
+    return response
 
 
 TOOL = Tool(
@@ -48,7 +67,8 @@ TOOL = Tool(
     schema(
         "synthesize_rack_and_pinion",
         "Prepare planar rack-and-pinion constraints or finalize common tooth geometry and rack "
-        "travel after a solve. Read docs/sdk/common/55_rack_and_pinion_synthesis.md. "
+        "travel from the shared planar result. Returns workspace paths to the fragment or "
+        "construction report. Read docs/sdk/common/55_rack_and_pinion_synthesis.md. "
         "Construct solids in main.py.",
         {
             "operation": {"type": "string", "enum": ["prepare", "finalize"]},

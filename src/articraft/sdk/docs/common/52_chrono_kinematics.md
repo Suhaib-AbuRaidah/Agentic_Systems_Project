@@ -32,6 +32,8 @@ The trajectory stops at the first failed pose. Joint limits are checked as feasi
 ## Compiler verification
 
 FCStd compilation uses stored drives, including drives prepared from planar or CAM synthesis.
+For a synthesized mechanism, compilation solves the reconstructed assembly at the synthesis stations and compares the resulting CAD features with the original targets.
+The constraint Jacobian checks that stored drives span the assembly's passive mobility. Unsupported, dependent, missing, or singular drives produce a diagnostic.
 For an undriven assembly, the compiler tries feasible independent commands near the reference pose.
 To name specific checks for an undriven assembly, put `motion_positions` in `main.py`.
 
@@ -58,9 +60,10 @@ Supported profiles are single lines, circles, ellipses, and polynomial or ration
 Multi-edge paths and unsupported curve types are rejected by mate name.
 [Chrono point-on-spline API](https://api.projectchrono.org/10.0.0/classchrono_1_1_ch_link_lock_point_spline.html)
 
-Gear and rack-and-pinion constraints use the signed transmission equation and stored offset.
-Chrono motor targets read the other joint's current coordinate during position assembly.
-The adapter checks the transmission residual after solving. Strongly coupled configurations can fail to converge.
+Gear and rack-and-pinion constraints use the signed transmission equation and stored phase or offset.
+For coupled mechanisms, the adapter solves those equations together with the joint and point-on-spline constraints on the reconstructed Chrono bodies.
+Dependent coordinates follow from those constraints. Both position assembly and motion preview use the reconstructed mechanism.
+When a mate specifies `pitch_distance`, the solve also checks gear center distance or the signed pinion-to-guide distance in the mechanism's XY plane.
 
 The world endpoint and bodies marked fixed remain at their saved poses.
 A floating assembly uses its reference root as the coordinate anchor.

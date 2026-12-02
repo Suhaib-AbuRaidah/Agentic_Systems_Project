@@ -7,6 +7,7 @@ import json
 import math
 import sys
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -154,7 +155,6 @@ def apply_planar_drives(
     result: Mapping[str, Any],
     *,
     cam_joint: str | None = None,
-    passive_contacts: int = 0,
 ) -> float:
     """Register only the prescribed or inferred independent synthesis coordinates."""
     resolved = _planar_graph(model, result)
@@ -170,14 +170,6 @@ def apply_planar_drives(
         }
     if not sources:
         raise ValueError("No independent planar drive was prescribed or inferred by synthesis")
-    if cam_joint is None:
-        mobility = result["validation"]["sampled_mobility_rank_min"] - passive_contacts
-        if len(sources) != mobility:
-            raise ValueError(
-                f"Chrono planar verification requires {mobility} independent drives. "
-                f"Synthesis supplied {len(sources)}."
-            )
-
     scale = _metres_per_unit(mechanism.get("units", "m"))
     authored = {drive.dof_id: drive for drive in resolved.drives}
     duration = next(iter(authored.values())).duration if authored else 1.0
@@ -211,27 +203,34 @@ def apply_planar_drives(
     if authored:
         raise ValueError(f"Synthesis does not prescribe the extra drives {sorted(authored)}")
     mates = {mate.name: mate for mate in resolved.mates}
-    for name, a, b, ratio, offset, _ in _planar_transmissions(model, result):
+    for name, a, b, ratio, offset, pitch in _planar_transmissions(model, result):
         if mate := mates.get(name):
             if isinstance(mate, GearMate):
-                matches = (mate.joint0, mate.joint1, mate.ratio, mate.phase) == (
-                    a,
-                    b,
-                    ratio,
-                    offset,
-                )
+                endpoints, intercept = (mate.joint0, mate.joint1), mate.phase
             elif isinstance(mate, RackAndPinionMate):
-                matches = (mate.pinion, mate.rack, mate.ratio, mate.offset) == (a, b, ratio, offset)
+                endpoints, intercept = (mate.pinion, mate.rack), mate.offset
             else:
-                matches = False
-            if not matches:
+                raise ValueError(f"Expected a transmission mate named {name!r}")
+            if (
+                endpoints != (a, b)
+                or not math.isclose(mate.ratio, ratio, rel_tol=1e-9)
+                or not math.isclose(intercept, offset, abs_tol=1e-8)
+                or (
+                    mate.pitch_distance is not None
+                    and not math.isclose(mate.pitch_distance, pitch, abs_tol=1e-8)
+                )
+            ):
                 raise ValueError(
                     f"Authored mate {name!r} disagrees with the synthesized transmission"
                 )
+            if mate.pitch_distance is None:
+                model.mates[model.mates.index(mate)] = replace(mate, pitch_distance=pitch)
         elif b.is_revolute:
-            model.mate(name, "gear", a, b, ratio=ratio, phase=offset)
+            model.mate(name, "gear", a, b, ratio=ratio, phase=offset, pitch_distance=pitch)
         else:
-            model.mate(name, "rack_and_pinion", a, b, ratio=ratio, offset=offset)
+            model.mate(
+                name, "rack_and_pinion", a, b, ratio=ratio, offset=offset, pitch_distance=pitch
+            )
     for joint, dof, points in expected:
         model.drive(
             f"synthesis_{joint.name}",

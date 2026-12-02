@@ -86,7 +86,7 @@ def _spline(path: dict[str, Any]) -> Any:
     return line
 
 
-def _path_error(line: Any, samples: np.ndarray, point: np.ndarray, closed: bool) -> float:
+def _path_parameter(line: Any, samples: np.ndarray, point: np.ndarray, closed: bool) -> float:
     index = int(np.argmin(np.linalg.norm(samples - point, axis=1)))
     left, right = (index - 1) / 64, (index + 1) / 64
     if not closed:
@@ -101,11 +101,23 @@ def _path_error(line: Any, samples: np.ndarray, point: np.ndarray, closed: bool)
             right = v
         else:
             left = u
-    return distance((left + right) / 2)
+    return (left + right) / 2
+
+
+def _path_error(line: Any, samples: np.ndarray, point: np.ndarray, closed: bool) -> float:
+    u = _path_parameter(line, samples, point, closed)
+    return float(np.linalg.norm(_array(line.Evaluate(u % 1 if closed else u)) - point))
+
+
+def _rank(matrix: np.ndarray) -> int:
+    singular_values = np.linalg.svd(matrix, compute_uv=False)
+    return int(np.count_nonzero(singular_values > max(1e-9, singular_values.max(initial=0) * 1e-7)))
 
 
 class _Assembly:
-    def __init__(self, data: dict[str, Any], seed: dict[str, Any] | None) -> None:
+    def __init__(
+        self, data: dict[str, Any], seed: dict[str, Any] | None, *, check_drives: bool = False
+    ) -> None:
         self.data = data
         self.system = ch.ChSystemNSC()
         self.system.SetGravitationalAcceleration(ch.ChVector3d())
@@ -115,6 +127,7 @@ class _Assembly:
         self.joints = {}
         self.paths = []
         self.transmissions = data["transmissions"]
+        self.check_drives = check_drives
         self.winding = dict((seed or {}).get("positions", {}))
         self.temporary: list[tuple[Any, _Target]] = []
         fixed = {
@@ -135,6 +148,16 @@ class _Assembly:
                 )
             self.system.AddBody(body)
             self.bodies[name] = body
+        self.moving = [body for body in self.bodies.values() if not body.IsFixed()]
+        origin = _array(self.bodies[data["gauge"]].GetPos())
+        self.length_scale = max(
+            0.01,
+            *(
+                np.linalg.norm(_array(body.GetPos()) - origin)
+                for name, body in self.bodies.items()
+                if name is not None
+            ),
+        )
 
         for name, joint in data["joints"].items():
             axes = set(joint["axes"])
@@ -243,19 +266,156 @@ class _Assembly:
         for link, _ in self.temporary:
             self.system.RemoveLink(link)
         self.temporary.clear()
-        for key, value in commands.items():
-            self._motor(key, lambda value=value: value)
         self.winding.update(commands)
+        if self.transmissions or self.check_drives:
+            self._seed_winding(commands)
+        else:
+            for key, value in commands.items():
+                self._motor(key, lambda value=value: value)
+
+    def _seed_winding(self, commands: dict[str, float]) -> None:
+        # Propagate an initial turn count only. The equations below determine the poses.
         estimates = dict(commands)
         for a, b, gain, offset in self._couplings(commands):
-            if b not in commands:
-                estimates[b] = (
-                    gain * (estimates[a] if a in estimates else self._coordinate(a)) + offset
-                )
+            if b not in self.winding:
+                estimates[b] = gain * estimates.get(a, self._coordinate(a)) + offset
                 self.winding[b] = estimates[b]
-            self._motor(
-                b, lambda a=a, gain=gain, offset=offset: gain * self._coordinate(a) + offset
+
+    def _pitch_error(self, mate: dict[str, Any]) -> float:
+        a, b = (self.joints[mate[key].rsplit(".", 1)[0]] for key in ("input", "output"))
+        axis, guide = _pose(a[0]) * a[2], _pose(b[0]) * b[2]
+        relative = guide.GetInverse() * axis
+        delta = _array(relative.GetPos())
+        distance = delta[1] if ".trans" in mate["output"] else math.hypot(*delta[:2])
+        return float(distance - mate["pitch_distance"])
+
+    def _constraint_rows(self, parameters: np.ndarray, commands: dict[str, float]) -> np.ndarray:
+        """Position-level rows using the restored Chrono frames and exact spline curves."""
+        scale = self.length_scale
+        rows = []
+        for name, spec in self.data["joints"].items():
+            pose = self._relative(name)
+            axes = spec["axes"]
+            rows.extend(
+                float(x) / scale
+                for axis, x in zip(_AXES[:3], _array(pose.GetPos()), strict=True)
+                if axis not in axes
             )
+            q = pose.GetRot()
+            sign = 2 if q.e0 >= 0 else -2
+            rows.extend(
+                sign * x
+                for axis, x in zip(_AXES[3:], (q.e1, q.e2, q.e3), strict=True)
+                if axis not in axes
+            )
+            for axis, (lo, hi) in spec["limits"].items():
+                if lo == hi:
+                    key = f"{name}.{axis}"
+                    rows.append(
+                        (self._coordinate(key) - lo) / (scale if axis.startswith("trans") else 1)
+                    )
+        for u, (_, line, cam, follower, tip, _, closed) in zip(parameters, self.paths, strict=True):
+            point = cam.TransformPointParentToLocal(follower.TransformPointLocalToParent(tip))
+            rows.extend(_array(point - line.Evaluate(u % 1 if closed else u)) / scale)
+        for mate in self.transmissions:
+            a, b = mate["input"], mate["output"]
+            residual = self._coordinate(b) - mate["ratio"] * self._coordinate(a) - mate["offset"]
+            rows.append(residual / (scale if ".trans" in b else 1))
+            if "pitch_distance" in mate and (
+                self.data["joints"][a.rsplit(".", 1)[0]]["parent"]
+                != self.data["joints"][b.rsplit(".", 1)[0]]["parent"]
+            ):
+                rows.append(self._pitch_error(mate) / scale)
+        rows.extend(
+            (self._coordinate(key) - target) / (scale if ".trans" in key else 1)
+            for key, target in commands.items()
+        )
+        return np.asarray(rows)
+
+    def _coupled_assembly(self, commands: dict[str, float]) -> str | None:
+        """Solve physical constraints and only the explicitly commanded coordinate rows."""
+        parameters = np.array(
+            [
+                _path_parameter(
+                    line,
+                    samples,
+                    _array(
+                        cam.TransformPointParentToLocal(follower.TransformPointLocalToParent(tip))
+                    ),
+                    closed,
+                )
+                for _, line, cam, follower, tip, samples, closed in self.paths
+            ]
+        )
+        body_size = 6 * len(self.moving)
+        dofs = body_size + len(parameters)
+        check = self.check_drives and bool(commands)
+        step = 1e-6
+        for _ in range(30):
+            start = [_pose(body) for body in self.moving]
+
+            def evaluate(
+                delta: np.ndarray, start=start, parameters=parameters
+            ) -> tuple[np.ndarray, np.ndarray]:
+                for index, (body, pose) in enumerate(zip(self.moving, start, strict=True)):
+                    i = index * 6
+                    body.SetPos(pose.GetPos() + _vector(self.length_scale * delta[i : i + 3]))
+                    body.SetRot(ch.QuatFromRotVec(_vector(delta[i + 3 : i + 6])) * pose.GetRot())
+                u = parameters + delta[body_size:]
+                return self._constraint_rows(u, commands), u
+
+            residual = self._constraint_rows(parameters, commands)
+            converged = np.max(np.abs(residual), initial=0) <= 1e-10
+            if converged and not check:
+                return None
+            jacobian = np.empty((len(residual), dofs))
+            perturbation = np.zeros(dofs)
+            for column in range(dofs):
+                perturbation[column] = step
+                plus, _ = evaluate(perturbation)
+                perturbation[column] = -step
+                minus, _ = evaluate(perturbation)
+                jacobian[:, column] = (plus - minus) / (2 * step)
+                perturbation[column] = 0
+            evaluate(perturbation)
+            if converged:
+                passive_rank = _rank(jacobian[: -len(commands)])
+                rank = _rank(jacobian)
+                mobility = dofs - passive_rank
+                if rank - passive_rank < len(commands):
+                    transmissions = ", ".join(
+                        f"transmission:{m['name']}" for m in self.transmissions
+                    )
+                    return (
+                        "Overconstrained drive set or singular drive configuration. "
+                        f"The commands {', '.join(commands)} are dependent at this pose "
+                        f"(mechanism mobility {mobility}, couplings {transmissions or 'none'})"
+                    )
+                if rank < dofs:
+                    return (
+                        "Underconstrained or singular mechanism. "
+                        f"{dofs - rank} free coordinates remain after the independent drives"
+                    )
+                return None
+            delta = np.linalg.lstsq(jacobian, -residual, rcond=1e-9)[0]
+            delta /= max(1, np.max(np.abs(delta), initial=0))
+            objective = float(residual @ residual)
+            for _ in range(10):
+                trial, u = evaluate(delta)
+                if (
+                    all(
+                        path[-1] or -1e-10 <= value <= 1 + 1e-10
+                        for path, value in zip(self.paths, u, strict=True)
+                    )
+                    and trial @ trial < objective
+                ):
+                    parameters = u
+                    break
+                delta *= 0.5
+            else:
+                evaluate(perturbation)
+                break
+        return "Coupled Chrono position assembly did not converge. Check for conflicting constraints or a singular configuration"
 
     def _measure(self, commands: dict[str, float]) -> tuple[dict[str, float], dict[str, float]]:
         residuals, values = {}, {}
@@ -310,6 +470,8 @@ class _Assembly:
             residuals[f"transmission:{mate['name']}"] = abs(
                 values[mate["output"]] - mate["ratio"] * values[mate["input"]] - mate["offset"]
             )
+            if "pitch_distance" in mate:
+                residuals[f"transmission:{mate['name']}:pitch_m"] = abs(self._pitch_error(mate))
         for name, line, cam, follower, tip, samples, closed in self.paths:
             point = _array(
                 cam.TransformPointParentToLocal(follower.TransformPointLocalToParent(tip))
@@ -320,17 +482,28 @@ class _Assembly:
     def assemble(self, commands: dict[str, float], time: float) -> dict[str, Any]:
         self._configure(commands)
         self.system.SetChTime(time)
-        status = self.system.DoAssembly(ch.POSITION, 60, 1e-12, 1e-12, 1e-12)
+        diagnostic = None
+        if self.transmissions or self.check_drives:
+            diagnostic = self._coupled_assembly(commands)
+            if diagnostic is None:
+                self.system.Update()
+        else:
+            status = self.system.DoAssembly(ch.POSITION, 60, 1e-12, 1e-12, 1e-12)
+            if status == ch.ExitFlag_NOT_CONVERGED:
+                diagnostic = f"Chrono position assembly status {status}"
         values, residuals = self._measure(commands)
         failures = {
             name: value
             for name, value in residuals.items()
             if not math.isfinite(value) or value > _TOL
         }
-        if failures or status == ch.ExitFlag_NOT_CONVERGED:
+        if failures or diagnostic:
+            message = diagnostic or "Chrono position assembly failed"
+            if failures:
+                message += f". Residuals exceed tolerance for {', '.join(failures)}"
             return {
                 "time": time,
-                "diagnostic": f"Chrono position assembly status {status}, residual failures {list(failures)}",
+                "diagnostic": message,
                 "residuals": {k: v for k, v in residuals.items() if math.isfinite(v)},
             }
         self.winding = dict(values)
@@ -364,7 +537,7 @@ class _Assembly:
         changes = {key: abs(value - start[key]) for key, value in commands.items()}
         for a, b, gain, _ in self._couplings(commands):
             if a in changes and b not in commands:
-                changes[b] = abs(gain) * changes[a]
+                changes.setdefault(b, abs(gain) * changes[a])
         count = max(
             (math.ceil(value / (0.2 if ".rot" in key else 0.01)) for key, value in changes.items()),
             default=1,
@@ -386,7 +559,9 @@ class _Assembly:
 
 
 def _solve(request: dict[str, Any]) -> list[dict[str, Any]]:
-    engine = _Assembly(request["model"], request["seed"])
+    engine = _Assembly(
+        request["model"], request["seed"], check_drives=request.get("check_drives", False)
+    )
     out = []
     previous = request["seed"]["positions"] if request["seed"] else {}
     for time, commands in request["steps"]:

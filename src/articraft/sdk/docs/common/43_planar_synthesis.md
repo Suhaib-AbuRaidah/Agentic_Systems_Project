@@ -49,7 +49,7 @@ A transmission pitch radius can refer by name to an entry in the task's `pitch_r
 
 ## Solve, build and check
 
-Call `synthesize_planar_mechanism` with `{"task_path":"planar_task.json"}`. If accepted, read its `result_path`. Use `mechanism.bodies` for CAD dimensions and attachment locations. Keep positions local to each body, and use solved offsets when placing holes, pins and rails.
+Call `synthesize_planar_mechanism` with `{"task_path":"planar_task.json"}`. The tool returns a summary and saves the complete result at `result_path`. Use `mechanism.bodies` in that JSON for CAD dimensions and attachment locations. Keep positions local to each body, and use solved offsets when placing holes, pins and rails. Pass the same result path to each prepared [special-mechanism subtool](56_special_mechanisms.md) for finalization.
 
 In `main.py`, after creating the named rigid bodies and their shapes:
 

@@ -135,6 +135,7 @@ def test_agent_writes_compiles_and_returns_final_response(tmp_path) -> None:
     ]
     first_query = model.queries[0]
     assert "<sdk_docs>" not in first_query.messages[0]["content"]
+    assert "Special Mechanisms Construction and Constraints" in first_query.messages[0]["content"]
     assert [message["role"] for message in first_query.messages[:3]] == ["system", "user", "user"]
     assert first_query.messages[1]["content"].startswith("<sdk_quickstart>")
     assert "docs/sdk/common/30_assembly.md" in first_query.messages[1]["content"]
@@ -153,6 +154,14 @@ def test_agent_writes_compiles_and_returns_final_response(tmp_path) -> None:
         "synthesize_cam_mechanism",
         "synthesize_gear_pairs",
         "synthesize_rack_and_pinion",
+    }
+    schemas = {tool["name"]: tool["parameters"]["properties"] for tool in first_query.tools}
+    file_inputs = {"operation", "task_path", "planar_result_path"}
+    assert schemas["synthesize_gear_pairs"].keys() == file_inputs
+    assert schemas["synthesize_rack_and_pinion"].keys() == file_inputs | {"gear_result_path"}
+    assert schemas["synthesize_cam_mechanism"].keys() == file_inputs | {
+        "planar_task_path",
+        "timeout_seconds",
     }
 
 

@@ -41,7 +41,9 @@ def validate_motion(
     if model.drives:
         labels, states = [], []
         drive_names = ", ".join(drive.name for drive in model.drives)
-        for sample in chrono.simulate(samples=33, times=times):
+        for sample in chrono.simulate(
+            samples=33, times=times, check_drives=times is not None or bool(model.mates)
+        ):
             label = f"t={sample.time:.6g}s (drives {drive_names})"
             states.append(_require_state(sample, label))
             labels.append(label)

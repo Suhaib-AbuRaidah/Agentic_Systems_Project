@@ -116,9 +116,9 @@ degrees of freedom, use qualified names such as `hinge.rotZ`.
 For planar-linkage and CAM synthesis, `--artifact-format fcstd` persists the
 independent synthesis inputs as drives and checks Chrono's solved motion against
 the task targets. Synthesized drive waypoints are evenly spaced over one second
-by default. CAM export supports one external circular roller and one
-prescribed cam input. Its stored path represents the roller centre at an offset
-from the physical cam rim. The original synthesis workflow still defaults to USDZ.
+by default. CAM export supports one external circular roller per CAM. A stored
+path represents each roller centre at an offset from its physical cam rim.
+Mixed CAM and transmission synthesis selects FCStd in `auto` mode.
 
 ## Simulate a result
 
@@ -159,11 +159,11 @@ prescribed joint motion. The agent can fit dimensions while preserving the loop
 and verify the saved motion on the rebuilt model. See the
 [planar synthesis reference](src/articraft/sdk/docs/common/43_planar_synthesis.md).
 
-## Synthesize a disc cam
+## Special Mechanisms Construction and Constraints
 
-For a rotating disc cam with specified follower motion, the agent fits the
-joint geometry, generates a cam profile, and builds from the saved result.
-See the [cam synthesis reference](src/articraft/sdk/docs/common/44_cam_synthesis.md).
+The agent can prepare CAMs, external spur pairs, and rack-and-pinion constraints
+with separate tools, solve their shared planar mechanism, and finalize construction
+data from the saved result. See the [shared workflow](src/articraft/sdk/docs/common/56_special_mechanisms.md).
 
 ## Select a model provider
 
