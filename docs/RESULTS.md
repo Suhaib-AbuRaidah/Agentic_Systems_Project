@@ -74,7 +74,7 @@ Rerun 1 failed only because touching faces at a joint counted as a collision. Th
 |---|---|---|---|---|---|---|---|
 | Original (table above) | FAIL | 4 | 866 KB | 2 | 6.30 M | 870 s | $0.144 |
 | Rerun 1 (feedback fix) | FAIL | 4 | 6.8 KB | 0 | 3.26 M | 369 s | $0.060 |
-| Rerun 2 ([trace](traces/eval_rerun2/slidercrank_stroke-full/)) | **PASS** (stroke 50.00 mm) | 3 | 8.3 KB | 0 | 7.75 M | 1118 s | $0.120 |
+| Rerun 2 ([trace](traces/eval_rerun2/slidercrank_stroke-full/)) | **PASS** (stroke 50.00 mm) | 3 | 8.2 KB | 0 | 7.75 M | 1118 s | $0.120 |
 
 - Rerun 2's final design would fail 363 checks with the earlier verifier, all of them joint contact. Two of those contacts are zero-clearance cylinder fits whose meshed facets overlap by 0.5–0.7 µm on average.
 - Re-checked offline with the new rule, the six frozen runs keep their verdicts. Rerun 1 would now be "PASS – needs review" because of its own isolated-part allowances.
@@ -87,11 +87,11 @@ A new slider-crank task, written into [benchmarks/variant_tasks.json](../benchma
 
 | slidercrank_variant, FULL | Final check | Compiles | Feedback | Compactions | Tokens | Duration | Cost |
 |---|---|---|---|---|---|---|---|
-| Fresh variant ([trace](traces/eval_variant/slidercrank_variant-full/)) | **FAIL** (repair cap) | 4 | 97 KB | 0 | 2.10 M | 254 s | $0.044 |
+| Fresh variant ([trace](traces/eval_variant/slidercrank_variant-full/)) | **FAIL** (repair cap) | 4 | 96 KB | 0 | 2.10 M | 254 s | $0.044 |
 
 - Compiles 1–3 failed on `KeyError`s: the agent guessed the solver's result file layout wrong in its own tests.
 - Compile 4 found two real overlaps: the guide rail 9 mm into the carriage shoe, and the crank spindle through the rod. The cap then stopped the run.
-- Compile 4's feedback was 95 KB, because the agent put the pose number in the middle of its check names, where the feedback merge does not look.
+- Compile 4's feedback was 95 KB, because the agent put the pose number in the middle of its check names, where the merge did not look. The merge now finds the number anywhere in the name; re-rendered offline, compile 4 drops to 4.4 KB.
 
 n = 1. Spend for this run: $0.044.
 

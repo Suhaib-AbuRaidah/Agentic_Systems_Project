@@ -107,7 +107,7 @@ The [verdict regression gate](../tests/test_verdict_regression.py) shows the sam
 | Final check | FAIL (repair cap) | FAIL (repair cap) | **PASS** |
 | Measured stroke | – | – | 50.00 mm (target 50 ± 1 mm) |
 | Compiles / repair rounds | 4 / 3 | 4 / 3 | 3 / 2 |
-| Compile feedback, all compiles | 866 KB | 6.8 KB | 8.3 KB |
+| Compile feedback, all compiles | 866 KB | 6.8 KB | 8.2 KB |
 | Compactions | 2 | 0 | 0 |
 | Tokens | 6.30 M | 3.26 M | 7.75 M |
 | Duration | 870 s | 369 s | 1118 s |
@@ -135,10 +135,10 @@ The [verdict regression gate](../tests/test_verdict_regression.py) shows the sam
 
 | Compile | Failure | Feedback |
 |---|---|---|
-| 1 | `KeyError: 'joint_coordinates'` in `run_tests` | 456 bytes |
-| 2 | `KeyError: 'body_local_dimensions'` in `run_tests` | 464 bytes |
-| 3 | `KeyError: 'joint_coordinates'` again | 616 bytes |
-| 4 | 279 failures: guide rail in carriage shoe (241 of 241 poses), crank spindle through the rod (37 poses), and the agent's summary check over both | 95,464 bytes |
+| 1 | `KeyError: 'joint_coordinates'` in `run_tests` | 437 bytes |
+| 2 | `KeyError: 'body_local_dimensions'` in `run_tests` | 445 bytes |
+| 3 | `KeyError: 'joint_coordinates'` again | 595 bytes |
+| 4 | 279 failures: guide rail in carriage shoe (241 of 241 poses), crank spindle through the rod (37 poses), and the agent's summary check over both | 94,861 bytes |
 
 **Why it failed:**
 1. **Three of four compiles were spent on Python errors, so geometry was never checked.**
@@ -157,6 +157,45 @@ The model itself was right: prismatic slider joint and a successful planar solve
 - Compile 4's feedback was 95 KB, because the merge from the first fix did not apply.
 - The merge recognises a pose index only at the end of a check name (`cycle_clear_ground_slider_017`). This agent put it in the middle (`cycle_clearance_017_ground_slider`).
 - 278 of the 279 blocks are two part pairs, so they would collapse to two entries if the merge recognised the index anywhere in the name.
-- It did not decide this run: no compaction happened, and the cap was already reached. It is a likely next fix, and it is not made here.
+- It did not decide this run: no compaction happened, and the cap was already reached.
+
+**Fixed afterwards (free, no paid run).**
+- `merge_repeated_signals` now finds the pose number anywhere in the check name: the one number that varies across a group of otherwise identical names. Names that differ in more than one number are not merged.
+- Tests cover a trailing pose (`cycle_clear_ground_slider_017`), a pose in the middle (`cycle_clearance_017_ground_slider`), names with other fixed numbers, and the ambiguous case.
+- [scripts/recompile_feedback.py](../scripts/recompile_feedback.py) recompiled the run's final workspace offline. That workspace is compile 4 exactly: the run stopped right after it.
+- The unmerged rendering matched the recorded feedback byte for byte. Then:
+
+| Variant compile 4 | Before | After |
+|---|---|---|
+| Feedback | 94,861 bytes, ~23,715 tokens | 4,394 bytes, ~1,098 tokens |
+| Failure entries | 279 | 3: rail in shoe ("241 checks ... at poses 0-240"), spindle through rod ("37 checks ... at poses 102-138, worst at pose 104"), and the summary check |
+
+```shell
+uv run python scripts/recompile_feedback.py runs/eval_variant/full/<run> 4
+```
+
+The run folder is not committed. The trace is in [docs/traces/eval_variant/](traces/eval_variant/).
+
+Correction: the variant and Rerun 2 feedback sizes above were first measured on the JSON-escaped trace text, where each newline counts as two bytes. They now use the recorded text, like the earlier entries.
 
 **Conclusion:** on a fresh variant the fixes did not produce a pass. The leading cause is no longer feedback size or joint contact. It is Python API mistakes in the agent's own tests, which use up the repair rounds before geometry is checked. n = 1. Spend for this run: $0.044.
+
+## Remaining failure classes
+
+Every failed compile in the 10 distinct runs so far: the 6 frozen eval runs, the smoke run, Rerun 1, Rerun 2 and the fresh variant. The demo runs are copies of these. That is 25 failed compiles, and each falls into exactly one class.
+
+| Class | Failed compiles | Runs | Where |
+|---|---|---|---|
+| Real geometry overlap | 8 | 5 | Frozen slider-crank FULL 1–4 (rails and hangers through the rail, shoe and rod); cam FULL 1 (rail 8.7 mm into a bearing stay); smoke 3 (pins 11 µm larger than their holes); Rerun 1 compile 3 (rod 2 mm into the slider plate); variant 4 (rail 9 mm into the shoe, spindle through the rod) |
+| Agent reads the solver's `result.json` at the wrong level (`KeyError`) | 3 | 1 | Variant 1–3 |
+| Mesh error: one shape made of several solids | 2 | 1 | Rerun 2 compiles 1–2 |
+| Other Python or SDK API mistakes in the agent's code | 8 | 6 | `record_metric()` with an extra argument (fourbar FULL 1, Rerun 1 compile 1); iterating a `PhysicsState` (Rerun 1 compile 2); `ResolvedJoint.name` (fourbar BASELINE 1, smoke 1); pose outside joint limits (slider-crank BASELINE 1); articulation setup (cam BASELINE 2–3) |
+| Agent's own target test fails | 2 | 1 | Fourbar FULL 2–3 (rocker pivot axis) |
+| FCStd motion check | 1 | 1 | Cam BASELINE 1 |
+| Faces touching at a joint, as the only failure | 1 | 1 | Rerun 1 compile 4. The joint-contact rule now passes this; 3 of the 4 pairs in frozen slider-crank FULL compile 1 were also touching, next to a real overlap |
+
+**Reading the table:**
+- Oversized feedback and touching faces are fixed.
+- What still fails runs is the agent's own code, 11 compiles: the `KeyError`s plus the other API mistakes. These use up repair rounds before geometry is checked.
+- After that come real overlaps, which the verifier should keep failing, and multi-solid shapes.
+- n is small (25 compiles, 10 runs), so the counts show where to look next. They are not rates.

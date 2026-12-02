@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
+import pytest
+
 from articraft.compiler.feedback import (
     build_compile_report,
     compile_failure_signature,
@@ -577,4 +579,52 @@ def test_unrelated_overlaps_and_unindexed_checks_are_not_merged() -> None:
     ]
 
     assert text.count("- FAILURE [real_overlap]") == 4
+    assert "Same finding" not in text
+
+
+@pytest.mark.parametrize(
+    ("name", "template"),
+    [
+        ("cycle_clear_ground_slider_{pose:03d}", "cycle_clear_ground_slider_<pose>"),
+        # The fresh slider-crank variant put the pose in the middle: 95 KB of feedback.
+        ("cycle_clearance_{pose:03d}_ground_slider", "cycle_clearance_<pose>_ground_slider"),
+        ("link2_cycle_{pose}_check3", "link2_cycle_<pose>_check3"),
+    ],
+)
+def test_the_pose_number_is_found_anywhere_in_the_check_name(name: str, template: str) -> None:
+    shapes = "shape_a='near_guide_rail' shape_b='near_carriage_shoe'"
+    failures = [
+        _overlap(
+            name.format(pose=pose),
+            "('ground','slider')",
+            shapes,
+            volume=4.8e-7 + (1e-8 if pose == 17 else 0.0),
+            depth=0.009,
+        )
+        for pose in range(241)
+    ]
+    report = build_compile_report(status="failure", test_report=_failing_report(*failures))
+    text = report["signals_text"]
+
+    assert report["counts"]["failures"] == 241
+    assert text.count("- FAILURE [real_overlap]") == 1
+    worst = name.format(pose=17)
+    assert (
+        f"Same finding in 241 checks ({template}) at poses 0-240: first pose 0, "
+        f"last pose 240, worst at pose 17 ({worst}, details above)."
+    ) in text
+
+
+def test_names_that_differ_in_two_numbers_are_not_merged() -> None:
+    # Which number is the pose is ambiguous, so each check stays its own entry.
+    shapes = "shape_a='a' shape_b='b'"
+    failures = [
+        _overlap(f"pose_{pose}_link_{pose + 1}", "('ground','slider')", shapes, 1e-8, 0.001)
+        for pose in range(3)
+    ]
+    text = build_compile_report(status="failure", test_report=_failing_report(*failures))[
+        "signals_text"
+    ]
+
+    assert text.count("- FAILURE [real_overlap]") == 3
     assert "Same finding" not in text
