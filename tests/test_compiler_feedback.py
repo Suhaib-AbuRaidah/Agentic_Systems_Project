@@ -513,3 +513,68 @@ def test_diagnostic_kind_survives_misleading_prose_and_an_authored_failure() -> 
     assert warning["check_name"] == finding.name
     assert warning["details"] == finding.details
     assert report["counts"] == {"failures": 1, "warnings": 1, "notes": 0}
+
+
+def _overlap(name: str, pair: str, shapes: str, volume: float, depth: float) -> TestFailure:
+    return TestFailure(
+        name,
+        f"pair={pair} {shapes} collided=True contacts=16 max_depth={depth:.6g} "
+        f"overlap_depth=(0.006,0.003,0.0015) overlap_volume={volume:.4g} "
+        f"normal=(0.0, 0.0, 1.0) position=(0.09, -0.011, 0.003)",
+        kind=FailureKind.OVERLAP,
+    )
+
+
+def test_a_pair_failing_at_every_pose_is_listed_once_with_where_it_fails() -> None:
+    # The slider-crank eval run printed one block per pose: 321 per pair, 450 KB.
+    rail = "shape_a='left_linear_guide_rail' shape_b='left_guide_hanger_front'"
+    rod = "shape_a='connecting_rod_plate' shape_b='left_guide_hanger_front'"
+    failures = [
+        _overlap(
+            f"cycle_clear_ground_slider_{pose:03d}",
+            "('ground','slider')",
+            rail,
+            volume=2.0e-8 + (1e-9 if pose == 137 else 0.0),
+            depth=0.004,
+        )
+        for pose in range(321)
+    ]
+    failures += [
+        _overlap(f"cycle_clear_rod_slider_{pose:03d}", "('rod','slider')", rod, 1.44e-7, 0.008)
+        for pose in (*range(40, 60), *range(200, 210))
+    ]
+    failures.append(TestFailure("slider_stroke", "stroke 0.049 m"))
+    report = build_compile_report(status="failure", test_report=_failing_report(*failures))
+    text = report["signals_text"]
+
+    assert report["counts"]["failures"] == 352  # the summary still counts every check
+    assert "failures=352" in text
+    assert text.count("- FAILURE [real_overlap]") == 2
+    assert text.count("- FAILURE [test_failure]") == 1
+    assert (
+        "Same finding in 321 checks (cycle_clear_ground_slider_<pose>) at poses 0-320: "
+        "first pose 0, last pose 320, worst at pose 137 (cycle_clear_ground_slider_137, "
+        "details above)."
+    ) in text
+    assert "overlap_volume=2.1e-08" in text  # the worst pose's details are the ones shown
+    assert (
+        "Same finding in 30 checks (cycle_clear_rod_slider_<pose>) at poses 40-59, 200-209: "
+        "first pose 40, last pose 209, worst at pose 40"
+    ) in text
+    assert len(text) < 3000
+
+
+def test_unrelated_overlaps_and_unindexed_checks_are_not_merged() -> None:
+    shapes = "shape_a='a' shape_b='b'"
+    failures = (
+        _overlap("clear_0", "('ground','slider')", shapes, 1e-8, 0.001),
+        _overlap("clear_1", "('ground','crank')", shapes, 1e-8, 0.001),
+        _overlap("rest_pose_clear", "('ground','rod')", shapes, 1e-8, 0.001),
+        _overlap("rest_pose_clear_2", "('ground','rod')", "shape_a='c' shape_b='d'", 1e-8, 0.001),
+    )
+    text = build_compile_report(status="failure", test_report=_failing_report(*failures))[
+        "signals_text"
+    ]
+
+    assert text.count("- FAILURE [real_overlap]") == 4
+    assert "Same finding" not in text

@@ -49,6 +49,23 @@
 - "Not demonstrated" is not "wrong": the baseline geometry may be correct, but nothing in the run shows it.
 - The baseline agent could still read the synthesis docs: 1–2 reads per run, but no attempt to call the hidden tools.
 
+## Follow-up: slider-crank FULL after the feedback fix
+
+The FULL slider-crank failure above was traced to the compile feedback, not the mechanism. Each compile repeated the same collision once per pose, up to 450 KB per compile. That forced the agent's memory to be summarised mid-repair, and the summaries lost or mixed up the latest failure. Full analysis: [ERROR_ANALYSIS.md](ERROR_ANALYSIS.md).
+
+After the fix (one entry per part pair, with the poses it fails at), one rerun of the same task with the same settings gave:
+
+| slidercrank_stroke, FULL | Final check | Feedback, 4 compiles | Compactions | Tokens | Duration | Cost |
+|---|---|---|---|---|---|---|
+| Before (table above) | FAIL | 866 KB | 2 | 6.30 M | 870 s | $0.144 |
+| After ([trace](traces/eval_rerun/slidercrank_stroke-full/)) | **FAIL** | 6.8 KB | 0 | 3.26 M | 369 s | $0.060 |
+
+The agent now saw and fixed its real overlap in one round, but it still hit the repair cap:
+- two rounds went on Python API mistakes;
+- the final rod/slider faces touch exactly (zero overlap volume), which its own `expect_no_collision` check counts as a collision.
+
+The frozen results table above is unchanged. Spend for this rerun: $0.060.
+
 ## How to reproduce
 
 ```shell

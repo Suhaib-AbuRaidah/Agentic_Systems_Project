@@ -1,0 +1,29 @@
+[
+  {
+    "task": "slidercrank_stroke",
+    "config": "full",
+    "run_dir": "runs/eval_rerun/full/20261202-060445-an-inline-slider-crank-mechanism-crank-25-mm-dri",
+    "exit_code": 1,
+    "stopped": "",
+    "run_status": "error",
+    "run_claimed": "FAIL",
+    "run_error": "repair cap reached: 4 compiles failed in a row; the limit is 3 repair rounds (ARTICRAFT_MAX_REPAIR_ROUNDS). No version passed the verifier.",
+    "attempts": 4,
+    "repair_rounds": 3,
+    "duration": 369.044,
+    "cost": 0.06036737,
+    "token_usage": {
+      "total_tokens": 3256705,
+      "output_tokens": 28597,
+      "cached_input_tokens": 3108191,
+      "cache_write_tokens": 119812,
+      "input_tokens": 3228108
+    },
+    "final_verdict": "FAIL",
+    "final_reasons": [
+      "TestReportError: SDK tests failed: - rod_slider_clearance_sample_000: pair=('rod','slider') shape_a='connecting_rod_with_bushed_eyes' shape_b='slider_eye_and_carriage_plate' collided=True contacts=16 max_depth=-0 overlap_depth=(0.022,0.014,0) overlap_volume=0 normal=(0.0, 0.0, 1.0) position=(0.09000"
+    ],
+    "measured": null,
+    "trace": "docs/traces/eval_rerun/slidercrank_stroke-full"
+  }
+]
