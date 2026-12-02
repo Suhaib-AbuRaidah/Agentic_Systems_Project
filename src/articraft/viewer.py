@@ -153,12 +153,13 @@ def _read_version(path: Path) -> dict[str, object]:
     # A loop makes tree posing wrong rather than merely incomplete, so those
     # models are posed by asking the SDK. Everything else stays on the tree
     # walk, which needs no round trip per frame.
-    solves_on_server = any(joint["closes_loop"] for joint in articulations) and (
-        kinematics_from_usdz(path) is not None
-    )
+    has_loop = any(joint["closes_loop"] for joint in articulations)
+    loop_problem = _kinematics(path)[1] if has_loop else ""
+    solves_on_server = has_loop and not loop_problem
     can_pose = solves_on_server or all(
         not joint["closes_loop"] and bool(joint["previewable"]) for joint in articulations
     )
+    pose_note = "" if can_pose else (loop_problem or _unpreviewable_note(articulations))
 
     return {
         "id": path.stem,
@@ -168,6 +169,8 @@ def _read_version(path: Path) -> dict[str, object]:
             "parts": parts,
             "articulations": articulations,
             "can_pose": can_pose,
+            # Why "Preview motion" is off, shown as its tooltip; empty when it works.
+            "pose_note": pose_note,
             "solver": "server" if solves_on_server else "tree",
         },
     }
@@ -328,6 +331,54 @@ def _read_appearance(shape: Usd.Prim) -> dict[str, object] | None:
     }
 
 
+_MISSING_GRAPH = (
+    "Preview motion is off: missing data. This USDZ has no joint graph to solve its "
+    "closed loop with (it was exported by an older version)."
+)
+
+
+def _unpreviewable_note(articulations: list[dict[str, object]]) -> str:
+    names = [str(joint["name"]) for joint in articulations if not joint["previewable"]]
+    if not names:
+        return "Preview motion is off for this model."
+    return (
+        f"Preview motion is off: {', '.join(names)} cannot be moved one axis at a time "
+        "(a multi-axis or driven joint)."
+    )
+
+
+def _kinematics(path: Path) -> tuple[ResolvedRigidBodyAssembly | None, str]:
+    """The rebuilt joint graph, or None and why it could not be rebuilt."""
+    stage = Usd.Stage.Open(str(path.resolve()))
+    if stage is None:
+        return None, _MISSING_GRAPH
+    world = stage.GetDefaultPrim()
+    scoped = [prim for prim in world.GetChildren() if _bodies_scope(prim)]
+    joints_scope = scoped[0].GetChild("joints") if len(scoped) == 1 else None
+    if not joints_scope:
+        return None, _MISSING_GRAPH
+    try:
+        return _rebuild_kinematics(scoped[0], joints_scope), ""
+    except _StagePredatesGraph:
+        return None, _MISSING_GRAPH
+    except _WorldJoint as exc:
+        return None, (
+            f"Preview motion is off: the closed loop cannot be solved because joint "
+            f"'{exc}' fixes the model to the world, and the loop solver does not rebuild "
+            "world joints. The data is complete."
+        )
+    except (ValidationError, KeyError, TypeError, ValueError) as exc:
+        return None, f"Preview motion is off: the closed loop could not be rebuilt ({exc})."
+
+
+class _StagePredatesGraph(ValueError):
+    pass
+
+
+class _WorldJoint(ValueError):
+    pass
+
+
 def kinematics_from_usdz(path: Path) -> ResolvedRigidBodyAssembly | None:
     """Rebuild an export's joint graph so the SDK can pose it.
 
@@ -341,23 +392,9 @@ def kinematics_from_usdz(path: Path) -> ResolvedRigidBodyAssembly | None:
     which leaves those runs on the tree walk they have always used.
     """
 
-    stage = Usd.Stage.Open(str(path.resolve()))
-    if stage is None:
-        return None
-    world = stage.GetDefaultPrim()
-    scoped = [prim for prim in world.GetChildren() if _bodies_scope(prim)]
-    if len(scoped) != 1:
-        return None
-    obj = scoped[0]
-    joints_scope = obj.GetChild("joints")
-    if not joints_scope:
-        return None
-    try:
-        return _rebuild_kinematics(obj, joints_scope)
-    except (ValidationError, KeyError, TypeError, ValueError):
-        # A stage we cannot rebuild is not a failure: the viewer falls back to
-        # posing along the tree, exactly as it did before.
-        return None
+    # A stage we cannot rebuild is not a failure: the viewer falls back to
+    # posing along the tree, exactly as it did before.
+    return _kinematics(path)[0]
 
 
 def _triple(prim: Usd.Prim, name: str) -> tuple[float, float, float]:
@@ -384,7 +421,7 @@ def _rebuild_kinematics(obj: Usd.Prim, joints_scope: Usd.Prim) -> ResolvedRigidB
     tree_joints: dict[str, list[Joint]] = {}
     for prim in joints_scope.GetChildren():
         if not prim.GetAttribute("articraft:jointType"):
-            raise ValueError("stage predates the rigid body graph")
+            raise _StagePredatesGraph("stage predates the rigid body graph")
         name = str(_attribute(prim, "name", prim.GetName()))
         frames = [
             JointFrame(
@@ -395,7 +432,7 @@ def _rebuild_kinematics(obj: Usd.Prim, joints_scope: Usd.Prim) -> ResolvedRigidB
         ]
         endpoints = [str(_attribute(prim, f"body{end}")) for end in (0, 1)]
         if any(endpoint == "WORLD" for endpoint in endpoints):
-            raise ValueError("world joints are not rebuilt")
+            raise _WorldJoint(name)
         dofs = tuple(
             JointDOF(
                 JointAxis(entry["axis"]),

@@ -44,6 +44,8 @@ def test_record_round_trips_all_fields(tmp_path) -> None:
         repair_rounds=2,
         needs_review=True,
         review_reasons=["verifier diagnostic: overlap"],
+        model="gpt-6-luna",
+        mode="baseline",
     )
 
     record.save(path)

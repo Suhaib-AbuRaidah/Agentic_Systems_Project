@@ -9,7 +9,15 @@ import pytest
 
 from articraft import app
 from articraft.agent.record import REVIEW_LABEL
-from articraft.verdict import format_block, read_verdict, verdict_from_record
+from articraft.verdict import (
+    BASELINE_LABEL,
+    BASELINE_REASON,
+    FROM_RECHECK_NOTE,
+    format_block,
+    read_verdict,
+    run_mode,
+    verdict_from_record,
+)
 
 # The fields an upstream (pre-verdict) record had.
 OLD_RECORD = {
@@ -25,7 +33,7 @@ OLD_RECORD = {
 
 def write_run(tmp_path: Path, record: dict, conversation: list[dict] | None = None) -> Path:
     run = tmp_path / "run"
-    run.mkdir()
+    run.mkdir(parents=True)
     (run / "record.json").write_text(json.dumps(record), encoding="utf-8")
     if conversation is not None:
         lines = "\n".join(json.dumps(row) for row in conversation)
@@ -207,7 +215,8 @@ def test_recheck_copy_reports_the_original_runs_facts(tmp_path: Path) -> None:
     )
     assert verdict.tokens == "812,345"
     assert verdict.note == "Re-checked offline by the full verifier"
-    assert verdict.original_run == "20261201-183339-four-bar"
+    assert verdict.link_label == "original run"
+    assert verdict.link_name == "20261201-183339-four-bar"
     assert format_block(verdict).endswith(
         "Re-checked offline by the full verifier (original run: 20261201-183339-four-bar)"
     )
@@ -216,3 +225,92 @@ def test_recheck_copy_reports_the_original_runs_facts(tmp_path: Path) -> None:
 def test_costs_use_three_decimals_everywhere() -> None:
     assert verdict_from_record({"status": "error", "cost": 0.0001}).cost == "$0.000"
     assert verdict_from_record({"status": "error", "cost": 0.14397}).cost == "$0.144"
+
+
+BASELINE_PASS = OLD_RECORD | {
+    "run_id": "20261201-183339-baseline-four-bar",
+    "needs_review": False,
+    "review_reasons": [],
+    "cost": 0.043,
+    "mode": "baseline",
+}
+FULL_PROMPT = {"role": "system", "content": "... `synthesize_planar_mechanism` ..."}
+BASELINE_PROMPT = {"role": "system", "content": "... no synthesis tools here ..."}
+
+
+def test_baseline_pass_is_labelled_as_an_unverified_self_check(tmp_path: Path) -> None:
+    verdict = read_verdict(write_run(tmp_path, BASELINE_PASS))
+
+    assert verdict.label == BASELINE_LABEL == "PASS (baseline self-check, not verified)"
+    assert verdict.level == "unknown"  # the grey badge
+    assert verdict.reasons == (BASELINE_REASON,)
+    assert format_block(verdict).startswith(f"Verdict: {BASELINE_LABEL}")
+
+
+def test_baseline_failure_stays_a_failure(tmp_path: Path) -> None:
+    record = BASELINE_PASS | {"status": "error", "error": "agent hit max turns limit"}
+    assert read_verdict(write_run(tmp_path, record)).label == "FAIL"
+
+
+def test_run_mode_is_read_from_the_record_or_the_system_prompt(tmp_path: Path) -> None:
+    legacy = {k: v for k, v in BASELINE_PASS.items() if k != "mode"}
+    assert run_mode(write_run(tmp_path / "a", BASELINE_PASS)) == "baseline"
+    assert run_mode(write_run(tmp_path / "b", legacy, [BASELINE_PROMPT])) == "baseline"
+    assert run_mode(write_run(tmp_path / "c", legacy, [FULL_PROMPT])) == "full"
+    # Before the review check there was no baseline mode: unknown, not baseline.
+    assert run_mode(write_run(tmp_path / "d", OLD_RECORD, [BASELINE_PROMPT])) == ""
+    assert run_mode(write_run(tmp_path / "e", legacy)) == ""  # no conversation
+
+
+def _recheck(folder: Path, pointer: str, **fields: object) -> Path:
+    folder.mkdir(parents=True)
+    record = {"run_id": folder.name, "status": "success", "recheck_of": pointer} | fields
+    (folder / "record.json").write_text(json.dumps(record), encoding="utf-8")
+    return folder
+
+
+def test_baseline_run_shows_the_verdict_of_its_full_recheck(tmp_path: Path) -> None:
+    # The run_eval.py layout: runs/eval/baseline/<run> and runs/eval/check/<task>-baseline.
+    runs = tmp_path / "eval"
+    run = write_run(runs / "baseline", BASELINE_PASS)
+    recheck = _recheck(
+        runs / "check" / "fourbar_swing-baseline",
+        "../../baseline/run",
+        needs_review=True,
+        review_reasons=["numeric condition not demonstrated: no solved motion to measure"],
+    )
+    write_run(runs / "full", BASELINE_PASS | {"mode": "full"})  # unrelated run nearby
+
+    verdict = read_verdict(run)
+
+    assert (verdict.label, verdict.level) == (REVIEW_LABEL, "review")
+    assert verdict.reasons == (
+        "The required motion number could not be measured: no solved motion.",
+    )
+    assert verdict.cost == "$0.043"  # facts still come from the baseline run itself
+    assert verdict.note == FROM_RECHECK_NOTE
+    assert (verdict.link_label, verdict.link_name) == ("re-check", "fourbar_swing-baseline")
+    assert Path(verdict.link_path) == recheck.resolve()
+    assert format_block(verdict).endswith(f"{FROM_RECHECK_NOTE} (re-check: fourbar_swing-baseline)")
+
+
+def test_baseline_run_kept_inside_its_recheck_finds_it(tmp_path: Path) -> None:
+    recheck = _recheck(tmp_path / "copy", "original", status="error", error="repair cap")
+    original = recheck / "original"
+    original.mkdir()
+    (original / "record.json").write_text(json.dumps(BASELINE_PASS), encoding="utf-8")
+
+    verdict = read_verdict(original)
+
+    assert verdict.label == "FAIL"
+    assert verdict.link_name == "copy"
+
+
+def test_shipped_baseline_demo_run_shows_its_recheck() -> None:
+    demo = Path(__file__).resolve().parents[1] / "docs" / "demo_runs"
+    original = demo / "review_fourbar_baseline_recheck" / "original"
+
+    assert run_mode(original) == "baseline"  # inferred: the record predates the mode field
+    verdict = read_verdict(original)
+    assert verdict.label == REVIEW_LABEL
+    assert verdict.link_name == "review_fourbar_baseline_recheck"

@@ -19,6 +19,7 @@ from build123d import Box
 from articraft import package_dir, viewer
 from articraft.agent.record import Record
 from articraft.sdk import (
+    WORLD,
     JointAxis,
     JointDOF,
     JointFrame,
@@ -638,3 +639,61 @@ def test_viewer_bootstrap_carries_the_run_verdict(tmp_path) -> None:
     page = (package_dir / "viewer.html").read_text(encoding="utf-8")
     assert 'id="verdict"' in page
     assert "renderVerdict()" in page
+
+
+def _world_mounted_loop() -> RigidBodyAssembly:
+    """A loop whose base is fixed to the world, like the baseline slider-crank run."""
+    model = RigidBodyAssembly("mounted_loop")
+    base = model.rigid_body("base")
+    base.add(Box(0.2, 0.2, 0.1), name="body")
+    link = model.rigid_body("link")
+    link.add(Box(0.1, 0.02, 0.2), name="body")
+    mount = model.joint("ground_mount", WORLD.at(), base.at())
+    tree = model.joint("tree", base.at(), link.at(), dofs=(JointDOF(JointAxis.ROT_Y),))
+    model.joint("closure", base.at(), link.at(), dofs=(JointDOF(JointAxis.ROT_Y),))
+    model.articulation("main", root=mount, joints=(mount, tree))
+    return model
+
+
+def test_preview_motion_explains_a_world_mounted_loop(tmp_path) -> None:
+    run_dir = tmp_path / "run"
+    export_assembly(_world_mounted_loop(), run_dir / "result")
+
+    model = cast(dict[str, Any], load_viewer_run(run_dir).versions[0]["model"])
+
+    assert model["can_pose"] is False
+    assert "joint 'ground_mount' fixes the model to the world" in model["pose_note"]
+    assert "The data is complete." in model["pose_note"]
+    assert "missing data" not in model["pose_note"]
+
+
+def test_preview_motion_says_when_data_is_missing(tmp_path, monkeypatch) -> None:
+    run_dir = tmp_path / "run"
+    export_assembly(_loop_model(), run_dir / "result")
+
+    def older_export(*_: object) -> None:
+        raise viewer._StagePredatesGraph("stage predates the rigid body graph")
+
+    monkeypatch.setattr(viewer, "_rebuild_kinematics", older_export)
+    model = cast(dict[str, Any], load_viewer_run(run_dir).versions[0]["model"])
+
+    assert model["can_pose"] is False
+    assert model["pose_note"].startswith("Preview motion is off: missing data.")
+
+
+def test_preview_motion_has_no_note_when_it_works(tmp_path) -> None:
+    run_dir = tmp_path / "run"
+    export_assembly(_loop_model(), run_dir / "result")
+
+    model = cast(dict[str, Any], load_viewer_run(run_dir).versions[0]["model"])
+
+    assert model["can_pose"] is True
+    assert model["pose_note"] == ""
+
+
+def test_viewer_page_shows_the_preview_note_as_a_tooltip() -> None:
+    page = (package_dir / "viewer.html").read_text(encoding="utf-8")
+
+    assert (
+        'previewButton.title=previewButton.disabled?(state.version?.model.pose_note??""):""' in page
+    )
