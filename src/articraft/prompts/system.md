@@ -237,10 +237,10 @@ For a rotating disc cam and follower with specified motion, use
 apply the optimized joint frames. In FCStd mode, compile adds the roller path and cam
 input drive.
 
-For closed-loop planar mechanisms with a specified path, pose sequence, or joint motion,
+For closed-loop planar linkages and planar transmissions with a specified path, pose sequence, or joint motion,
 use `synthesize_planar_mechanism` before building final geometry. Read
 `docs/sdk/common/43_planar_synthesis.md`. Keep every closing joint and apply the optimized
-frames. For both tools, check clearance with `planar_motion_states(...)`. It gives
+frames and transmission pitch geometry. For both tools, check clearance with `planar_motion_states(...)`. It gives
 Chrono-solved poses during FCStd compilation. Reuse synthesis results for mesh-only edits.
 
 For explicit end-effector trajectories on open chains, read `docs/sdk/common/42_trajectory_synthesis.md`.

@@ -15,10 +15,14 @@ def main(task: Path, output: Path) -> None:
     solver = PlanarModel(spec)
     if spec.get("units", "m") != "m" or solver.bodies[solver.ground]["pose"] != [0, 0, 0]:
         raise ValueError("Use metres and radians, with the ground pose at [0, 0, 0]")
-    if len(solver.joints) < len(solver.bodies):
-        raise ValueError("Planar synthesis requires a closed loop")
-    if solver.K > 200 or len(solver.bodies) > 20 or len(solver.joints) > 40:
-        raise ValueError("At most 200 samples, 20 bodies, and 40 joints are supported")
+    if not solver.transmissions and len(solver.joints) < len(solver.bodies):
+        raise ValueError("Planar synthesis requires a closed joint loop or a transmission")
+    if (
+        solver.K > 200
+        or len(solver.bodies) > 20
+        or len(solver.joints) + len(solver.transmissions) > 40
+    ):
+        raise ValueError("At most 200 samples, 20 bodies, and 40 joints and transmissions combined")
     options = solver.options
     options.setdefault("trajectory_tolerance", 0.001)
     for name in (
@@ -44,6 +48,7 @@ def main(task: Path, output: Path) -> None:
             raise ValueError(f"{name} must be an integer from 1 to {limit}")
     print(
         f"[trajectory] Solving planar linkage with {len(solver.bodies)} bodies, "
+        f"{len(solver.transmissions)} transmissions, "
         f"{len(solver.variables)} design variables, and {solver.K} samples",
         file=sys.stderr,
         flush=True,

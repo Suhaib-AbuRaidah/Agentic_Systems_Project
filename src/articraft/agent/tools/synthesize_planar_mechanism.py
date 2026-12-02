@@ -78,7 +78,7 @@ TOOL = Tool(
     "synthesize_planar_mechanism",
     schema(
         "synthesize_planar_mechanism",
-        "Fit a closed-loop planar joint graph to sampled point/pose paths or prescribed motion. "
+        "Fit a planar joint graph with closed loops or transmissions to sampled paths or motion. "
         "Uses a workspace JSON in metres and radians. Returns optimized local geometry, motion "
         "and validation. Read docs/sdk/common/43_planar_synthesis.md. Run by itself.",
         {

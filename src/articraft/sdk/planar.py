@@ -14,9 +14,12 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from articraft.sdk.assembly import (
+    GearMate,
+    Joint,
     JointAxis,
     JointDOF,
     PhysicsState,
+    RackAndPinionMate,
     ResolvedRigidBodyAssembly,
     RigidBodyAssembly,
     _frame_matrix,
@@ -34,6 +37,33 @@ def _metres_per_unit(units: str) -> float:
     return {"m": 1.0, "mm": 0.001}[units]
 
 
+def _planar_scale(result: Mapping[str, Any]) -> float:
+    mechanism = result["mechanism"]
+    if "cam_geometry" in result or mechanism.get("transmissions"):
+        return _metres_per_unit(mechanism.get("units", "m"))
+    return 1.0
+
+
+def _planar_transmissions(
+    model: RigidBodyAssembly, result: Mapping[str, Any]
+) -> Iterator[tuple[str, Joint, Joint, float, float, float]]:
+    records = result["mechanism"].get("transmissions")
+    if not records:
+        return
+    from articraft.sdk._planar_synthesis import transmission_parameters
+
+    scale = _planar_scale(result)
+    initial = result["motion"]["joint_coordinates"][0]
+    for record in records:
+        a, b = (model.get_joint(name) for name in record["joints"])
+        ratio, offset, separation = transmission_parameters(record)
+        offset += ratio * initial[a.name] - initial[b.name]
+        if b.is_prismatic:
+            ratio *= scale
+            offset *= scale
+        yield record["id"], a, b, ratio, offset, separation * scale
+
+
 def apply_planar_joints(
     model: RigidBodyAssembly,
     result: Mapping[str, Any],
@@ -44,7 +74,7 @@ def apply_planar_joints(
     if result["status"] != "success":
         raise ValueError("Apply only a successful planar synthesis result")
     mechanism = result["mechanism"]
-    scale = _metres_per_unit(mechanism["units"]) if "cam_geometry" in result else 1.0
+    scale = _planar_scale(result)
     bodies = {body["id"]: body for body in mechanism["bodies"]}
     ground = next(name for name, body in bodies.items() if body.get("ground"))
     if model.joints or model.articulations or {b.name for b in model.rigid_bodies} != bodies.keys():
@@ -100,7 +130,9 @@ def _planar_graph(model: RigidBodyAssembly, result: Mapping[str, Any]) -> Resolv
     resolved = model.resolve()
     joints = {item.joint.name: item.joint for item in resolved.joints}
     if joints.keys() != expected.keys() or (
-        "cam_geometry" not in result and not resolved.has_closed_loops
+        "cam_geometry" not in result
+        and not mechanism.get("transmissions")
+        and not resolved.has_closed_loops
     ):
         raise ValueError("Rebuilt model must contain the original planar joint graph")
     for name, joint in joints.items():
@@ -142,7 +174,7 @@ def apply_planar_drives(
                 f"Synthesis supplied {len(sources)}."
             )
 
-    scale = _metres_per_unit(mechanism["units"])
+    scale = _metres_per_unit(mechanism.get("units", "m"))
     authored = {drive.dof_id: drive for drive in resolved.drives}
     duration = next(iter(authored.values())).duration if authored else 1.0
     expected = []
@@ -174,6 +206,28 @@ def apply_planar_drives(
             expected.append((joint, dof, points))
     if authored:
         raise ValueError(f"Synthesis does not prescribe the extra drives {sorted(authored)}")
+    mates = {mate.name: mate for mate in resolved.mates}
+    for name, a, b, ratio, offset, _ in _planar_transmissions(model, result):
+        if mate := mates.get(name):
+            if isinstance(mate, GearMate):
+                matches = (mate.joint0, mate.joint1, mate.ratio, mate.phase) == (
+                    a,
+                    b,
+                    ratio,
+                    offset,
+                )
+            elif isinstance(mate, RackAndPinionMate):
+                matches = (mate.pinion, mate.rack, mate.ratio, mate.offset) == (a, b, ratio, offset)
+            else:
+                matches = False
+            if not matches:
+                raise ValueError(
+                    f"Authored mate {name!r} disagrees with the synthesized transmission"
+                )
+        elif b.is_revolute:
+            model.mate(name, "gear", a, b, ratio=ratio, phase=offset)
+        else:
+            model.mate(name, "rack_and_pinion", a, b, ratio=ratio, offset=offset)
     for joint, dof, points in expected:
         model.drive(
             f"synthesis_{joint.name}",
@@ -212,8 +266,7 @@ def _planar_states(
         return
 
     mechanism = result["mechanism"]
-    is_cam = "cam_geometry" in result
-    scale = _metres_per_unit(mechanism["units"]) if is_cam else 1.0
+    scale = _planar_scale(result)
     expected = {j["id"]: j for j in mechanism["joints"]}
     joints = {item.joint.name: item.joint for item in resolved.joints}
 
@@ -295,7 +348,7 @@ def verify_planar_motion(
         accepted = result["validation"]["cam"]["cam_contact_pass"]
     if not ctx.check(f"{label} synthesis accepted", accepted):
         return
-    scale = _metres_per_unit(result["mechanism"]["units"]) if cam else 1.0
+    scale = _planar_scale(result)
     declared = spec.get("targets", [])
     if len(targets) != len(declared):
         features = ", ".join(
@@ -322,6 +375,8 @@ def verify_planar_motion(
         x, y, yaw = ground_pose
         task_ground = _frame_matrix(JointFrame((x * scale, y * scale, 0), (0, 0, yaw)))
     position_error = angle_error = 0.0
+    transmission_length_error = transmission_angle_error = 0.0
+    transmissions = list(_planar_transmissions(ctx.model, result))
     gap = penetration = 0.0
     count = 0
     frames = []
@@ -331,6 +386,20 @@ def verify_planar_motion(
     )
     for index, state in _planar_states(ctx.model, result):
         count += 1
+        for _, a, b, ratio, offset, separation in transmissions:
+            frame_a = state._body_matrix(a.body0) @ _frame_matrix(a.frame0)
+            frame_b = state._body_matrix(b.body0) @ _frame_matrix(b.frame0)
+            delta = np.linalg.solve(frame_b, frame_a)[:2, 3]
+            qa = state.dof_positions[a.dof_id(a.dofs[0])]
+            qb = state.dof_positions[b.dof_id(b.dofs[0])]
+            coordinate_error = abs(qb - ratio * qa - offset)
+            if b.is_revolute:
+                transmission_angle_error = max(transmission_angle_error, coordinate_error)
+                actual = float(np.linalg.norm(delta))
+            else:
+                transmission_length_error = max(transmission_length_error, coordinate_error)
+                actual = float(delta[1])
+            transmission_length_error = max(transmission_length_error, abs(actual - separation))
         if contact is not None:
             signed_gap = contact.gap(state)
             gap = max(gap, signed_gap)
@@ -390,6 +459,19 @@ def verify_planar_motion(
         f"Maximum waypoint yaw error {angle_error:.6g} rad exceeds {angle_limit:.6g} rad.",
     )
     ctx.check("cam motion" if cam else "planar loop motion", count > 1)
+    if transmissions:
+        ctx.record_metric("planar transmission length error", transmission_length_error, unit="m")
+        ctx.record_metric("planar transmission angle error", transmission_angle_error, unit="rad")
+        length_tolerance = result["mechanism"].get("options", {}).get("closure_tolerance", 0.001)
+        angle_tolerance = (
+            result["mechanism"].get("options", {}).get("angular_closure_tolerance", 0.001)
+        )
+        ctx.check(
+            "planar transmissions",
+            transmission_length_error <= length_tolerance * scale
+            and transmission_angle_error <= angle_tolerance,
+            "Rebuilt joint coordinates or pitch geometry exceed transmission tolerances.",
+        )
     if contact is not None:
         ctx.record_metric("cam roller maximum gap", gap, unit="m")
         ctx.record_metric("cam roller maximum penetration", penetration, unit="m")
