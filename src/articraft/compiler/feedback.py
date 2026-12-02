@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
@@ -146,8 +146,8 @@ def render_compile_signals(
     repeated: bool = False,
     failure_streak: int = 0,
 ) -> str:
-    failures = _failures(bundle.signals)
-    warnings = _ordered_signals(bundle.signals, "warning")
+    failures = merge_repeated_signals(_failures(bundle.signals))
+    warnings = merge_repeated_signals(_ordered_signals(bundle.signals, "warning"))
     notes = _ordered_signals(bundle.signals, "note")
     summary = bundle.summary
     if repeated and failures:
@@ -714,6 +714,87 @@ def _signal_line(signal: CompileSignal) -> str:
             f"  {part}" if part else "" for part in signal.details.splitlines()
         )
     return line
+
+
+_PAIR_PREFIX = re.compile(r"pair=\(.*?\) shape_a=\S+ shape_b=\S+")
+_POSE_SUFFIX = re.compile(r"^(.*?)(\d+)$")
+_MAX_POSE_RUNS = 8
+
+
+def merge_repeated_signals(signals: list[CompileSignal]) -> list[CompileSignal]:
+    """Show a pair check that fails at many poses once, not once per pose.
+
+    A per-pose test loop (``cycle_clear_ground_slider_000``, ``..._001``, ...) gives
+    one signal per pose. Signals with the same kind and summary on the same two
+    shapes, whose check names differ only by that trailing pose index, become one
+    entry: the worst pose's details plus where in the cycle the overlap happens.
+    The counts in the summary line still count every check.
+    """
+    groups: dict[object, list[CompileSignal]] = {}
+    for signal in signals:
+        groups.setdefault(_repeat_key(signal) or signal, []).append(signal)
+    return [group[0] if len(group) == 1 else _merged(group) for group in groups.values()]
+
+
+def _pose(signal: CompileSignal) -> tuple[str, int]:
+    """A check name split into its base and trailing pose index ("x_017" -> ("x_", 17))."""
+    match = _POSE_SUFFIX.match(signal.check_name or "")
+    return (match.group(1), int(match.group(2))) if match else (signal.check_name or "", -1)
+
+
+def _repeat_key(signal: CompileSignal) -> tuple[str, ...] | None:
+    pair = _PAIR_PREFIX.match(signal.details)
+    base, pose = _pose(signal)
+    if pair is None or pose < 0 or "\n" in signal.details:
+        return None
+    return (
+        signal.severity,
+        signal.kind,
+        signal.code,
+        signal.source,
+        signal.summary,
+        base,
+        pair.group(0),
+    )
+
+
+def _merged(group: list[CompileSignal]) -> CompileSignal:
+    posed = sorted(((_pose(signal)[1], signal) for signal in group), key=lambda item: item[0])
+    worst_pose, worst = max(posed, key=lambda item: _overlap_size(item[1].details))
+    poses = [pose for pose, _ in posed]
+    base = _pose(worst)[0]
+    where = (
+        f"Same finding in {len(group)} checks ({base}<pose>) at poses {_pose_runs(poses)}: "
+        f"first pose {poses[0]}, last pose {poses[-1]}, worst at pose {worst_pose} "
+        f"({worst.check_name}, details above)."
+    )
+    return replace(worst, details=f"{worst.details}\n{where}")
+
+
+def _overlap_size(details: str) -> tuple[float, float]:
+    """Rank findings by overlap volume, then depth; unparsable values rank lowest."""
+    return (_number(details, "overlap_volume"), _number(details, "max_depth"))
+
+
+def _number(details: str, field: str) -> float:
+    match = re.search(rf"\b{field}=([-+0-9.eE]+)", details)
+    try:
+        return float(match.group(1)) if match else float("-inf")
+    except ValueError:
+        return float("-inf")
+
+
+def _pose_runs(poses: list[int]) -> str:
+    runs: list[list[int]] = []
+    for pose in poses:
+        if runs and pose == runs[-1][1] + 1:
+            runs[-1][1] = pose
+        else:
+            runs.append([pose, pose])
+    text = [str(a) if a == b else f"{a}-{b}" for a, b in runs[:_MAX_POSE_RUNS]]
+    if len(runs) > _MAX_POSE_RUNS:
+        text.append("...")
+    return ", ".join(text)
 
 
 def _failures(

@@ -1,0 +1,52 @@
+"""Rerun one frozen eval task in one config, with the same settings and final check.
+
+Usage: python scripts/rerun_eval_task.py <task id> <full|baseline>
+
+Uses run_eval.py's own start, finish and final-check steps, but writes to
+runs/eval_rerun/, docs/traces/eval_rerun/ and benchmarks/eval_rerun_results.json,
+so the original batch, its results and its traces stay untouched. Paid: one run,
+capped at the task file's max_cost_usd_per_run and time_limit_minutes_per_run.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import run_eval
+
+run_eval.RUNS = run_eval.ROOT / "runs" / "eval_rerun"
+run_eval.TRACES = run_eval.ROOT / "docs" / "traces" / "eval_rerun"
+RESULTS = run_eval.ROOT / "benchmarks" / "eval_rerun_results.json"
+
+
+def main() -> int:
+    task_id, config = sys.argv[1], sys.argv[2]
+    if config not in run_eval.CONFIGS:
+        raise SystemExit(f"config must be one of {run_eval.CONFIGS}")
+    tasks = json.loads(run_eval.TASKS.read_text(encoding="utf-8"))
+    task = next(task for task in tasks["tasks"] if task["id"] == task_id)
+    shared = tasks["shared_settings"]
+    limit = float(shared["time_limit_minutes_per_run"]) * 60
+    run = run_eval._start(task, config, shared)
+    while run["proc"].poll() is None:
+        time.sleep(run_eval.POLL_SECONDS)
+        if time.monotonic() - run["started"] > limit:
+            run_eval._stop(run, "stopped: time limit")
+    entry = run_eval._finish(run)
+    entry.update(run_eval._final_check(entry, task))
+    run_eval._record_final_check(entry)
+    entry["trace"] = run_eval._copy_trace(entry)
+    results = json.loads(RESULTS.read_text(encoding="utf-8")) if RESULTS.is_file() else []
+    results.append(entry)
+    RESULTS.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(entry, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
