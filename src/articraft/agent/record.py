@@ -21,6 +21,8 @@ class Record:
     needs_review: bool = False
     review_reasons: list[str] = field(default_factory=list)
     model: str = ""
+    # "full" or "baseline" (ARTICRAFT_MODE); empty for runs recorded before it was saved.
+    mode: str = ""
     source_run_id: str = ""
     # A re-check copy points at the original agent run (path relative to this run).
     recheck_of: str = ""
@@ -32,7 +34,7 @@ class Record:
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
-        for optional in ("source_run_id", "recheck_of"):
+        for optional in ("mode", "source_run_id", "recheck_of"):
             if not data[optional]:
                 del data[optional]
         return data

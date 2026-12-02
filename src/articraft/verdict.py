@@ -19,6 +19,14 @@ UNKNOWN = "unknown"
 
 
 RECHECK_NOTE = "Re-checked offline by the full verifier"
+BASELINE_LABEL = "PASS (baseline self-check, not verified)"
+BASELINE_REASON = (
+    "Baseline mode turns off the solvers, the cycle collision check and the review step, "
+    "so this PASS is only the run's own check."
+)
+FROM_RECHECK_NOTE = "Baseline run; verdict from the full re-check"
+# Only a FULL run's system prompt names the synthesis tools.
+_FULL_PROMPT_MARKER = "synthesize_planar_mechanism"
 
 
 @dataclass(frozen=True)
@@ -34,9 +42,12 @@ class RunVerdict:
     repair_rounds: str
     model: str
     tokens: str = UNKNOWN
-    # Set for a re-check copy: the grey note and the original run it points back to.
+    # A grey note with a linked run: a re-check copy links its original run, and a
+    # baseline run that was re-checked links that re-check (whose verdict it shows).
     note: str = ""
-    original_run: str = ""
+    link_label: str = ""
+    link_name: str = ""
+    link_path: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -76,11 +87,64 @@ def original_run(run_dir: Path, record: Mapping[str, Any] | None = None) -> Path
     return target if (target / "record.json").is_file() else None
 
 
+def run_mode(run_dir: Path, record: Mapping[str, Any] | None = None) -> str:
+    """ "full" or "baseline" for an agent run, or "" when it cannot be told.
+
+    New records store the mode. For older ones the system prompt tells: only FULL
+    mode includes the synthesis tools section. Records from before the review
+    check (no ``needs_review``) predate baseline mode and stay unknown.
+    """
+    record = record if record is not None else read_record(run_dir)
+    mode = record.get("mode")
+    if mode in {"full", "baseline"}:
+        return str(mode)
+    if "needs_review" not in record:
+        return ""
+    try:
+        with (run_dir / "conversation.jsonl").open(encoding="utf-8") as stream:
+            message = json.loads(stream.readline())
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(message, dict) or message.get("role") != "system":
+        return ""
+    return "full" if _FULL_PROMPT_MARKER in str(message.get("content")) else "baseline"
+
+
+def find_recheck(run_dir: Path) -> Path | None:
+    """The newest full re-check copy that points back at this run, if one is nearby.
+
+    Searched where run_eval.py and docs/demo_runs put them: the folder holding this
+    run (a re-check keeping its original inside), and up to two levels below this
+    run's grandparent (runs/eval/check/<name>/ for runs/eval/baseline/<run>/).
+    """
+    target = run_dir.resolve()
+    parent = target.parent
+    candidates = [
+        parent / "record.json",
+        *parent.parent.glob("*/record.json"),
+        *parent.parent.glob("*/*/record.json"),
+    ]
+    found: list[Path] = []
+    for path in candidates:
+        if path.parent == target:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if '"recheck_of"' in text and original_run(path.parent) == target:
+            found.append(path.parent)
+    return max(found, key=lambda path: (path / "record.json").stat().st_mtime, default=None)
+
+
 def read_verdict(run_dir: Path) -> RunVerdict:
     """The verdict of the run in ``run_dir``; a missing or unreadable record is unknown.
 
     A re-check copy keeps its own verdict but reports the original run's cost,
     duration, rounds and model, with a note pointing back to that run.
+
+    A baseline run's PASS is only its own check (no solvers, no review). It shows
+    as unverified, or, when a full re-check of it exists, as that re-check's verdict.
     """
     record = read_record(run_dir)
     last_failure = None
@@ -90,8 +154,30 @@ def read_verdict(run_dir: Path) -> RunVerdict:
     facts = read_record(original) if original is not None else None
     verdict = verdict_from_record(record, facts=facts, last_failure=last_failure)
     if record.get("recheck_of"):
-        name = str((facts or {}).get("run_id") or record["recheck_of"])
-        verdict = replace(verdict, note=RECHECK_NOTE, original_run=name)
+        return replace(
+            verdict,
+            note=RECHECK_NOTE,
+            link_label="original run",
+            link_name=str((facts or {}).get("run_id") or record["recheck_of"]),
+            link_path=str(original) if original is not None else "",
+        )
+    if record.get("status") == "success" and run_mode(run_dir, record) == "baseline":
+        recheck = find_recheck(run_dir)
+        if recheck is None:
+            return replace(
+                verdict,
+                label=BASELINE_LABEL,
+                level="unknown",
+                reasons=(BASELINE_REASON, *verdict.reasons),
+            )
+        checked = verdict_from_record(read_record(recheck), facts=record)
+        return replace(
+            checked,
+            note=FROM_RECHECK_NOTE,
+            link_label="re-check",
+            link_name=recheck.name,
+            link_path=str(recheck),
+        )
     return verdict
 
 
@@ -258,7 +344,7 @@ def format_block(verdict: RunVerdict) -> str:
     lines += [f"  - {reason}" for reason in verdict.reasons]
     lines.append(f"  {verdict.facts}")
     if verdict.note:
-        lines.append(f"  {verdict.note} (original run: {verdict.original_run})")
+        lines.append(f"  {verdict.note} ({verdict.link_label}: {verdict.link_name})")
     return "\n".join(lines)
 
 

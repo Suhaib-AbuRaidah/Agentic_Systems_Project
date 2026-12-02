@@ -362,6 +362,7 @@ class Agent:
         record = Record.load(record_path)
         record.duration = round(time.perf_counter() - started, 3)
         record.model = str(model_name or "")
+        record.mode = "baseline" if self.config.baseline else "full"
         record.repair_rounds = self._repair_rounds
         record.needs_review = False
         record.review_reasons = []

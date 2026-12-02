@@ -91,6 +91,14 @@ def recorded_artifact(run_dir: Path, relative: str) -> Path | None:
     return artifact if artifact.is_relative_to(run_dir.resolve()) and artifact.is_file() else None
 
 
+def last_attempt(run_dir: Path) -> Path | None:
+    """A failed run's newest numbered USDZ: the last attempt, which failed its checks."""
+    attempts = [
+        path for path in (run_dir / "result" / "usdz").glob("*.usdz") if path.stem.isdigit()
+    ]
+    return max(attempts, key=lambda path: int(path.stem), default=None)
+
+
 def run_history(output_dir: Path, *, depth: int = 3) -> list[tuple[str, Path, Record]]:
     """Runs under ``output_dir`` as (folder group, run folder, record), newest first per group.
 

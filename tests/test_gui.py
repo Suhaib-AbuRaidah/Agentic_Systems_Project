@@ -364,3 +364,68 @@ def test_history_groups_runs_in_subfolders(window: MainWindow, tmp_path: Path) -
     assert window.elapsed.text() == "329.0s"
     assert window.verdict_panel.note.isVisibleTo(window)
     assert "Re-checked offline by the full verifier" in window.verdict_panel.note.text()
+
+
+def _select(window: MainWindow, name: str) -> None:
+    for row in range(window.history.count()):
+        if window.history.item(row).toolTip() == name:
+            window.history.setCurrentRow(row)
+            return
+    raise AssertionError(f"{name} is not in the run history")
+
+
+def test_baseline_pass_shows_grey_unverified_badge_or_its_recheck(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    baseline = {"status": "success", "needs_review": False, "mode": "baseline"}
+    Record(**baseline).save(tmp_path / "baseline" / "20261201-100000-alone" / "record.json")
+    checked = tmp_path / "eval" / "baseline" / "20261201-100100-checked"
+    Record(**baseline, cost=0.043).save(checked / "record.json")
+    Record(
+        status="success",
+        needs_review=True,
+        review_reasons=["numeric condition not demonstrated: no solved motion to measure"],
+        recheck_of="../../baseline/20261201-100100-checked",
+    ).save(tmp_path / "eval" / "check" / "fourbar-baseline" / "record.json")
+    window.refresh_history()
+
+    _select(window, "20261201-100000-alone")
+    badge = window.verdict_panel.badge
+    assert (badge.text(), badge.property("level")) == (
+        "PASS (baseline self-check, not verified)",
+        "unknown",
+    )
+    assert not window.verdict_panel.note.isVisibleTo(window)
+    labels = [window.history.item(row).text() for row in range(window.history.count())]
+    assert any(text.endswith("PASS (baseline self-check, not verified)") for text in labels)
+
+    _select(window, "20261201-100100-checked")
+    assert (badge.text(), badge.property("level")) == ("PASS – needs review", "review")  # noqa: RUF001
+    note = window.verdict_panel.note.text()
+    assert "Baseline run; verdict from the full re-check · re-check: " in note
+    assert ">fourbar-baseline</a>" in note and "href=" in note
+    assert window.cost.text() == "$0.043"
+
+
+def test_failed_run_offers_its_last_attempt_in_the_usdz_viewer(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    failed = tmp_path / "20261201-100000-failed"
+    Record(status="error", error="repair cap reached").save(failed / "record.json")
+    for name in ("0000.usdz", "0001.usdz", "0010.usdz", "notes.usdz"):
+        (failed / "result" / "usdz").mkdir(parents=True, exist_ok=True)
+        (failed / "result" / "usdz" / name).write_bytes(b"")
+    Record(status="error", error="no output").save(
+        tmp_path / "20261201-100100-nothing" / "record.json"
+    )
+    window.refresh_history()
+
+    _select(window, "20261201-100000-failed")
+    assert window.viewer.isVisibleTo(window)
+    assert window.viewer.text() == "Open USDZ viewer (last attempt, failed checks)"
+    assert "0010.usdz is the last attempt" in window.viewer.toolTip()
+    run, record = window._selection()
+    assert window._viewable(run, record) == (failed / "result" / "usdz" / "0010.usdz", True)
+
+    _select(window, "20261201-100100-nothing")
+    assert not window.viewer.isVisibleTo(window)

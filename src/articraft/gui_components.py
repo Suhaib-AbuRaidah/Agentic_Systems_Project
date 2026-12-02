@@ -6,7 +6,6 @@ import html
 import json
 from collections.abc import Mapping
 from itertools import pairwise
-from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
@@ -296,7 +295,7 @@ class VerdictPanel(QWidget):
         self.facts = label("", "caption", wrap=True)
         self.facts.setAccessibleName("Run facts")
         layout.addWidget(self.facts)
-        # Grey note for a re-check copy, with a link to the original run's folder.
+        # Grey note with a link to the related run's folder (original run or re-check).
         self.note = QLabel()
         self.note.setProperty("role", "note")
         self.note.setTextFormat(Qt.TextFormat.RichText)
@@ -305,7 +304,7 @@ class VerdictPanel(QWidget):
         layout.addWidget(self.note)
         self.hide()
 
-    def show_verdict(self, verdict: RunVerdict | None, original: Path | None = None) -> None:
+    def show_verdict(self, verdict: RunVerdict | None) -> None:
         if verdict is None:
             self.hide()
             return
@@ -317,14 +316,16 @@ class VerdictPanel(QWidget):
         self.reasons.setVisible(bool(verdict.reasons))
         self.facts.setText(verdict.facts.replace(" · ", "   ·   "))
         if verdict.note:
-            name = html.escape(verdict.original_run)
+            name = html.escape(verdict.link_name)
             link = (
-                f'<a style="color:#9fb2c9" href="{QUrl.fromLocalFile(str(original)).toString()}">'
+                f'<a style="color:#9fb2c9" href="{QUrl.fromLocalFile(verdict.link_path).toString()}">'
                 f"{name}</a>"
-                if original is not None
+                if verdict.link_path
                 else name
             )
-            self.note.setText(f"{html.escape(verdict.note)} · original run: {link}")
+            self.note.setText(
+                f"{html.escape(verdict.note)} · {html.escape(verdict.link_label)}: {link}"
+            )
         self.note.setVisible(bool(verdict.note))
         self.show()
 

@@ -45,13 +45,14 @@ from articraft.gui_runtime import (
     GenerationRequest,
     GenerationWorker,
     history_events,
+    last_attempt,
     recorded_artifact,
     run_history,
     run_updates,
     viewer_command,
 )
 from articraft.settings import Settings
-from articraft.verdict import RunVerdict, money, original_run, read_verdict
+from articraft.verdict import RunVerdict, money, original_run, read_verdict, run_mode
 
 _PROVIDER_LABELS = {
     "openai": "OpenAI",
@@ -71,6 +72,9 @@ def _run_label(run_dir: Path, record: Record) -> str:
     name = slug.replace("-", " ").capitalize() or run_dir.name
     if record.error == "generation cancelled":
         status = "Cancelled"
+    elif record.status == "success" and run_mode(run_dir) == "baseline":
+        # Not verified, or the verdict of its full re-check: same label as the badge.
+        status = read_verdict(run_dir).label
     elif record.status in {"success", "error"}:
         # PASS, the needs-review pass, or FAIL; the reasons show when the run is selected.
         status = record.verdict.split(":", 1)[0]
@@ -555,9 +559,7 @@ class MainWindow(QMainWindow):
         else:
             status = self._status
         self.status.setText(status)
-        self.verdict_panel.show_verdict(
-            self._verdict(run, record), original_run(run) if run is not None else None
-        )
+        self.verdict_panel.show_verdict(self._verdict(run, record))
         # Cost, tokens and time come from the original run for a re-check copy.
         facts = self._history_facts if history else record
         self.tokens.setText(f"{facts.token_usage.get('total_tokens', 0):,}")
@@ -592,12 +594,15 @@ class MainWindow(QMainWindow):
         self.artifact_row.setVisible(run is not None)
         self.artifact_name.setText(artifact.name if artifact else "Run files")
         self.artifact_name.setToolTip(str(artifact or run) if run is not None else "")
-        self.viewer.setVisible(
-            artifact is not None and artifact.suffix.lower() in (".fcstd", ".usdz")
-        )
-        if artifact is not None:
-            self.viewer.setText(
-                "Open Chrono viewer" if artifact.suffix.lower() == ".fcstd" else "Open USDZ viewer"
+        viewable, failed = self._viewable(run, record)
+        self.viewer.setVisible(viewable is not None)
+        if viewable is not None:
+            text = (
+                "Open Chrono viewer" if viewable.suffix.lower() == ".fcstd" else "Open USDZ viewer"
+            )
+            self.viewer.setText(f"{text} (last attempt, failed checks)" if failed else text)
+            self.viewer.setToolTip(
+                f"{viewable.name} is the last attempt; it did not pass the checks" if failed else ""
             )
         self.current.setText(
             "Current generation" if busy or self._started is not None else "New generation"
@@ -619,9 +624,22 @@ class MainWindow(QMainWindow):
         if run is not None:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(run)))
 
+    @staticmethod
+    def _viewable(run: Path | None, record: Record) -> tuple[Path | None, bool]:
+        """The artifact the viewer button opens, and whether it is a failed last attempt."""
+        if run is None:
+            return None, False
+        artifact = recorded_artifact(run, record.result)
+        if artifact is not None:
+            viewable = artifact.suffix.lower() in (".fcstd", ".usdz")
+            return (artifact if viewable else None), False
+        if record.status == "error" and (attempt := last_attempt(run)) is not None:
+            return attempt, True
+        return None, False
+
     def _launch_viewer(self) -> None:
         run, record = self._selection()
-        artifact = recorded_artifact(run, record.result) if run is not None else None
+        artifact, _ = self._viewable(run, record)
         if artifact is None or run is None:
             return
         self.viewer_notice.hide()
