@@ -1,0 +1,39 @@
+{
+  "verifier": "FULL verifier (ARTICRAFT_MODE=full), offline compile, auto artifact format",
+  "fields": "reasons: the review reasons of a passing run. failures: the failing checks of a run, counted by name, with a trailing pose index written as <n>.",
+  "runs": {
+    "docs/demo_runs/fail_slidercrank_full": {
+      "verdict": "FAIL",
+      "reasons": [],
+      "failures": {
+        "cycle_clear_ground_slider_<n>": 321,
+        "cycle_clear_rod_slider_<n>": 148
+      }
+    },
+    "docs/demo_runs/pass_smoke_fourbar": {
+      "verdict": "PASS",
+      "reasons": [],
+      "failures": {}
+    },
+    "docs/demo_runs/review_fourbar_baseline_recheck": {
+      "verdict": "PASS – needs review",
+      "reasons": [
+        "generated code allowed an isolated part: crank",
+        "generated code allowed an isolated part: coupler",
+        "generated code allowed an isolated part: rocker",
+        "USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps"
+      ],
+      "failures": {}
+    },
+    "docs/demo_runs/review_fourbar_baseline_recheck/original": {
+      "verdict": "PASS – needs review",
+      "reasons": [
+        "generated code allowed an isolated part: crank",
+        "generated code allowed an isolated part: coupler",
+        "generated code allowed an isolated part: rocker",
+        "USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps"
+      ],
+      "failures": {}
+    }
+  }
+}

@@ -20,6 +20,16 @@ What changed and why?
 - [ ] Ran targeted command/test: `<command>`
 - [ ] Not run; reason:
 
+## Verdict changes
+
+`tests/test_verdict_regression.py` re-checks every committed demo run and fails if a verdict,
+review reason or failing check changes.
+
+- [ ] No verdict changed
+- [ ] Verdicts changed on purpose: I regenerated `tests/fixtures/expected_verdicts.json`
+      (`uv run python tests/test_verdict_regression.py --write`) and list each changed run and why
+      below
+
 ## Notes for reviewers
 
 Anything risky, deferred, or intentionally out of scope?
