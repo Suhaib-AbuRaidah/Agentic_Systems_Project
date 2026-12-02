@@ -44,7 +44,7 @@ Mark the relevant attachment frames adjustable in the planar task if their place
 ## Prepare, solve, and finalize
 
 1. Call `synthesize_rack_and_pinion` with `{"operation":"prepare","task_path":"rack.json"}`. Merge the returned `planar_fragment` into the planar task by radius key and transmission ID.
-2. Solve the complete joint graph with `synthesize_planar_mechanism`. For a combined cam task in metres, use `synthesize_cam_mechanism` and keep the rack fragment alongside its `cam` object.
+2. Solve the complete joint graph with `synthesize_planar_mechanism`. Merge any [CAM fragment](44_cam_synthesis.md) into the same task in metres.
 3. Call `synthesize_rack_and_pinion` with `{"operation":"finalize","task_path":"rack.json","planar_result_path":"planar_output/<id>/result.json"}`. The same argument accepts a successful CAM result.
 4. Use construction data when the status is `ready`. For `repeat_planar_synthesis`, review the discrepancies and merge `realizable_planar_fragment` into the task. Rerun the same solver and finalize again.
 

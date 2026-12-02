@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -274,10 +275,18 @@ def _validate_contact(
     }
 
 
-def _synthesize_profile(
-    spec: dict[str, Any], kin: dict[str, Any], params: dict[str, Any], millimetre: float
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    cam = spec["cam"]
+@dataclass(frozen=True)
+class CamProfileSpec:
+    body: str
+    center: NDArray[np.float64]
+    footprints: list[tuple[str, dict[str, Any]]]
+    bore: float
+    thickness: float
+    params: dict[str, Any]
+
+
+def read_cam_profile(cam: dict[str, Any], millimetre: float) -> CamProfileSpec:
+    """Validate a profile request before either synthesis stage."""
     cam_id = cam.get("body")
     contacts = cam.get("contacts")
     if contacts is None:
@@ -290,17 +299,31 @@ def _synthesize_profile(
         raise SpecificationError(
             "cam.contacts must be a nonempty array of body/footprint definitions"
         )
-    names = {b["id"] for b in spec["bodies"]}
-    if not isinstance(cam_id, str) or cam_id not in names:
-        raise SpecificationError("Cam body must exist in the joint graph")
+    if not isinstance(cam_id, str) or not cam_id:
+        raise SpecificationError("Cam requires a body ID")
     for contact in contacts:
         other_id = contact.get("body")
-        if not other_id or other_id == cam_id or other_id not in names:
-            raise SpecificationError("Every cam.contacts[*].body must be an existing non-cam body")
-    if any(b["id"] == cam_id and b.get("ground") for b in spec["bodies"]):
-        raise SpecificationError("cam.body cannot be the stationary ground")
+        if not isinstance(other_id, str) or not other_id or other_id == cam_id:
+            raise SpecificationError(
+                "Every cam.contacts[*].body must name a different body from the cam"
+            )
     center = _xy(cam.get("center", [0, 0]), "cam.center")
     contact_fp = [(c["body"], _footprint_local(c)) for c in contacts]
+    bore = float(cam.get("bore_radius", 0))
+    thickness = float(cam.get("thickness", 8 * millimetre))
+    if not math.isfinite(bore) or bore < 0 or not math.isfinite(thickness) or thickness <= 0:
+        raise SpecificationError("Cam thickness must be positive and bore_radius nonnegative")
+    return CamProfileSpec(
+        cam_id, center, contact_fp, bore, thickness, _profile_params(cam, millimetre)
+    )
+
+
+def synthesize_profile(
+    cam: CamProfileSpec, kin: dict[str, Any], millimetre: float, contact_count: int
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Construct and check one envelope from saved mechanism poses."""
+    spec = kin["mechanism"]
+    cam_id, center, contact_fp, params = cam.body, cam.center, cam.footprints, cam.params
     motion = kin["motion"]
     detailed = [dict(sample, position=sample["sample"]) for sample in motion["body_poses"]]
     detailed.extend(
@@ -350,10 +373,7 @@ def _synthesize_profile(
         note = explain_validity(polygon)
     else:
         note = "valid closed star-shaped polygon under radial discretization"
-    bore = float(cam.get("bore_radius", 0))
-    thickness = float(cam.get("thickness", 8 * millimetre))
-    if not math.isfinite(bore) or bore < 0 or not math.isfinite(thickness) or thickness <= 0:
-        raise SpecificationError("Cam thickness must be positive and bore_radius nonnegative")
+    bore, thickness = cam.bore, cam.thickness
     min_radius = float(np.min(r))
     bore_ok = bore < min_radius - 1e-6 * millimetre
     contact = (
@@ -366,14 +386,15 @@ def _synthesize_profile(
     # Independent 2D contact constraints remove at most one mobility each.
     # The rank estimate is only advisory, not a full contact Jacobian rank test.
     raw_mobility = kin["validation"]["sampled_mobility_rank_min"]
+    cam_bodies = {record["body"] for record in spec["cams"]}
     cam_joints = {
-        joint["id"] for joint in spec["joints"] if cam_id in (joint["a"][0], joint["b"][0])
+        joint["id"] for joint in spec["joints"] if cam_bodies & {joint["a"][0], joint["b"][0]}
     }
     noncam_drivers = sum(
         "values" in driver and driver["joint"] not in cam_joints
         for driver in spec.get("drivers", [])
     )
-    possible_remaining = raw_mobility - len(contacts) - noncam_drivers
+    possible_remaining = raw_mobility - contact_count - noncam_drivers
     geometry = {
         "representation": "closed_planar_polyline_disc",
         "coordinates": "body_local_XY",
@@ -399,7 +420,7 @@ def _synthesize_profile(
         "fraction_of_angles_with_no_swept_contact_constraint": float(np.mean(missing)),
         "angles_with_contact_inside_min_radius": len(lower_bad),
         "contact_partner_overlaps_cam_axis_at_motion_samples": bool(origin_contacts),
-        "number_of_contact_partners": len(contacts),
+        "number_of_contact_partners": len(contact_fp),
         "estimated_undriven_mobility_after_contacts": possible_remaining,
         "cam_axis_overlap_sample_positions": origin_contacts[:12],
         "cam_profile_area_length_units_squared": float(polygon.area),
@@ -446,7 +467,13 @@ def _synthesize_profile(
 
 
 def synthesize_cam_mechanism(specification: dict[str, Any]) -> dict[str, Any]:
-    """Fit planar joint geometry, then construct and validate the disc profile."""
+    """Run the legacy standalone workflow with one planar solve."""
+    from articraft.sdk.special_mechanisms.cam import (
+        finalize_cam_mechanism,
+        prepare_cam_mechanism,
+        validate_cam_graph,
+    )
+
     if not isinstance(specification, dict) or not isinstance(specification.get("cam"), dict):
         raise SpecificationError("Input requires a cam object and the planar joint graph")
     if not specification.get("targets"):
@@ -455,8 +482,19 @@ def synthesize_cam_mechanism(specification: dict[str, Any]) -> dict[str, Any]:
     if units not in ("m", "mm"):
         raise SpecificationError("Cam synthesis units must be m or mm")
     millimetre = 0.001 if units == "m" else 1.0
-    params = _profile_params(specification["cam"], millimetre)
-    solver = PlanarModel({**specification, "units": units})
+    cam_task = {"units": units, "cams": [{**specification["cam"], "id": "cam"}]}
+    fragment = prepare_cam_mechanism(cam_task)["planar_fragment"]
+    solver = PlanarModel(
+        {
+            **specification,
+            "units": units,
+            "geometry_constraints": [
+                *specification.get("geometry_constraints", []),
+                *fragment["geometry_constraints"],
+            ],
+        }
+    )
+    validate_cam_graph(cam_task, solver.spec)
     if solver.bodies[solver.ground]["pose"] != [0, 0, 0]:
         raise SpecificationError("Set the ground pose to [0, 0, 0]")
     options = solver.options
@@ -474,15 +512,13 @@ def synthesize_cam_mechanism(specification: dict[str, Any]) -> dict[str, Any]:
     substeps = options.get("verify_substeps", 2)
     if type(substeps) is not int or not 0 <= substeps <= 32:
         raise SpecificationError("verify_substeps must be an integer from 0 to 32")
-    options["verify_substeps"] = max(substeps, params["substeps"])
+    options["verify_substeps"] = max(substeps, fragment["options"]["verify_substeps"])
     kin = solver.solve()
     if kin["status"] == "solver_failed":
         return kin
-    geometry, validation = _synthesize_profile(kin["mechanism"], kin, params, millimetre)
-    kin["cam_geometry"] = geometry
-    kin["validation"]["cam"] = validation
-    if not validation["cam_contact_pass"]:
-        kin["status"] = "infeasible_or_unverified"
-    kin["optimization"]["cam_profile_method"] = "radial swept envelope of contact footprints"
-    kin["optimization"]["cam_profile_design_parameters"] = len(geometry["profile_radii"])
-    return kin
+    finalized = finalize_cam_mechanism(cam_task, kin, allow_unverified=True)
+    finalized["optimization"]["cam_profile_method"] = finalized["cam_finalization"]["method"]
+    finalized["optimization"]["cam_profile_design_parameters"] = len(
+        finalized["cam_geometry"]["profile_radii"]
+    )
+    return finalized

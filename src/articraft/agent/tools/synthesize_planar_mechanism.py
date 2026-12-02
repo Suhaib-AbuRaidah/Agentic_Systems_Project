@@ -58,19 +58,26 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         file=sys.stderr,
         flush=True,
     )
+    next_step = "Inspect failed constraints and revise the linkage or its initial geometry."
+    if status == "success":
+        if report["mechanism"].get("cams"):
+            next_step = (
+                "Pass result_path to synthesize_cam_mechanism with operation finalize to "
+                "construct and validate the prepared CAM profiles."
+            )
+        else:
+            next_step = (
+                "Use result_path to build geometry and joints. In main.py define planar_targets "
+                "as one BodyFrame per task target, in order. Use the actual CAD features. "
+                "Omit it for driver-only tasks. Check clearance along the saved motion and compile."
+            )
     return {
         "status": "success" if status == "success" else "needs_revision",
         "design_changes": report["design_changes"],
         "validation": report["validation"],
         "optimization": report["optimization"],
         "result_path": result.relative_to(root).as_posix(),
-        "next_step": (
-            "Use result_path to build geometry and joints. In main.py define planar_targets "
-            "as one BodyFrame per task target, in order. Use the actual CAD features. "
-            "Omit it for driver-only tasks. Check clearance along the saved motion and compile."
-            if status == "success"
-            else "Inspect failed constraints and revise the linkage or its initial geometry."
-        ),
+        "next_step": next_step,
     }
 
 
@@ -78,7 +85,7 @@ TOOL = Tool(
     "synthesize_planar_mechanism",
     schema(
         "synthesize_planar_mechanism",
-        "Fit a planar joint graph with closed loops or transmissions to sampled paths or motion. "
+        "Fit a planar joint graph with loops, transmissions, or prepared CAMs to sampled motion. "
         "Uses a workspace JSON in metres and radians. Returns optimized local geometry, motion "
         "and validation. Read docs/sdk/common/43_planar_synthesis.md. Run by itself.",
         {

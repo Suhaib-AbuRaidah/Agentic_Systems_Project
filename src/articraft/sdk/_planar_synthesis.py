@@ -270,7 +270,7 @@ class PlanarModel:
         self.original = copy.deepcopy(specification)
         self.spec = copy.deepcopy(specification)
         self.design_options = self.spec.get("design", {})
-        self.options = self.spec.get("options", {})
+        self.options = self.spec.setdefault("options", {})
         self.bodies: dict[str, dict] = {}
         self.joints: dict[str, dict] = {}
         self.transmissions: dict[str, dict] = {}
@@ -398,11 +398,19 @@ class PlanarModel:
                 raise SpecificationError("Driver without values must specify monotonic direction")
         self.geometry_constraints = copy.deepcopy(self.spec.get("geometry_constraints", []))
         for gc in self.geometry_constraints:
-            if gc.get("type") != "distance":
-                raise SpecificationError("Only geometry constraint type=distance is supported")
             bid = gc.get("body")
             if bid not in self.bodies:
                 raise SpecificationError(f"Unknown geometry constraint body: {bid}")
+            if gc.get("type") == "frame_position":
+                frame = gc.get("frame")
+                if not isinstance(frame, str) or frame not in self.bodies[bid]["frames"]:
+                    raise SpecificationError(f"Unknown geometry frame: {bid}.{frame}")
+                gc["xy"] = as_float_list(gc.get("xy"), 2, f"Frame position {bid}.{frame}")
+                continue
+            if gc.get("type") != "distance":
+                raise SpecificationError(
+                    "Geometry constraint type must be distance or frame_position"
+                )
             for side in ("a", "b"):
                 ref = gc.get(side)
                 if (
@@ -616,6 +624,14 @@ class PlanarModel:
 
     def design_mapping(self, values):
         return {v.key: float(x) for v, x in zip(self.variables, values, strict=False)}
+
+    def _geometry_xy(self, body: str, ref: list[str], design: dict) -> list[Any]:
+        kind, name = ref
+        features, field = ("frames", "pose") if kind == "frame" else ("points", "xy")
+        original = self.bodies[body][features][name][field]
+        return [
+            design.get((kind, body, name, axis), original[i]) for i, axis in enumerate(("x", "y"))
+        ]
 
     def position_and_angle(self, body, feature, kind, q_body, design_values, symbolic=False):
         b = self.bodies[body]
@@ -882,21 +898,26 @@ class PlanarModel:
         # Shared body-local geometry limits, independent of time or topology.
         for gc in self.geometry_constraints:
             bid = gc["body"]
+            if gc["type"] == "frame_position":
+                frame = gc["frame"]
+                actual = self._geometry_xy(bid, ["frame", frame], design)
+                for axis, value, desired in zip(("x", "y"), actual, gc["xy"], strict=True):
+                    if ("frame", bid, frame, axis) in design:
+                        error = (value - desired) / L
+                        opti.subject_to(
+                            opti.bounded(-transmission_length_band, error, transmission_length_band)
+                        )
+                    elif not math.isclose(value, desired, abs_tol=1e-12, rel_tol=0):
+                        raise SpecificationError(
+                            f"Fixed frame {bid}.{frame}.{axis} differs from its required position {desired:g}"
+                        )
+                continue
             a = gc["a"]
             b = gc["b"]
-            va = self.bodies[bid]["frames" if a[0] == "frame" else "points"][a[1]]
-            vb = self.bodies[bid]["frames" if b[0] == "frame" else "points"][b[1]]
-
-            def geom_xy(ref, feature, bid=bid):
-                key = "pose" if ref[0] == "frame" else "xy"
-                return ca.vertcat(
-                    *[
-                        design.get((ref[0], bid, ref[1], axis), feature[key][i])
-                        for i, axis in enumerate(("x", "y"))
-                    ]
-                )
-
-            delta = (geom_xy(a, va) - geom_xy(b, vb)) / L
+            delta = (
+                ca.vertcat(*self._geometry_xy(bid, a, design))
+                - ca.vertcat(*self._geometry_xy(bid, b, design))
+            ) / L
             dist2 = ca.DM(0) if tuple(a) == tuple(b) else ca.dot(delta, delta)
             lo = float(gc.get("min", 0))
             hi = float(gc.get("max", math.inf))
@@ -1154,23 +1175,17 @@ class PlanarModel:
         mobility -= sum(
             1 + self._transmission_has_moving_geometry(t) for t in self.transmissions.values()
         )
-        # Validate actual optimized body-local distances, not merely IPOPT status.
+        # Validate the optimized body-local geometry.
         geom_violation = 0.0
         for gc in self.geometry_constraints:
-            points = []
-            for ref in (gc["a"], gc["b"]):
-                kind, name = ref
-                feature = self.bodies[gc["body"]]["frames" if kind == "frame" else "points"][name]
-                key = "pose" if kind == "frame" else "xy"
-                p = np.array(
-                    [
-                        design.get((kind, gc["body"], name, axis), feature[key][i])
-                        for i, axis in enumerate(("x", "y"))
-                    ],
-                    dtype=float,
-                )
-                points.append(p)
-            dist = float(np.linalg.norm(points[0] - points[1]))
+            if gc["type"] == "frame_position":
+                actual = self._geometry_xy(gc["body"], ["frame", gc["frame"]], design)
+                geom_violation = max(geom_violation, math.dist(actual, gc["xy"]))
+                continue
+            dist = math.dist(
+                self._geometry_xy(gc["body"], gc["a"], design),
+                self._geometry_xy(gc["body"], gc["b"], design),
+            )
             geom_violation = max(
                 geom_violation,
                 float(gc.get("min", 0)) - dist,
@@ -1923,17 +1938,28 @@ def schema() -> dict:
                 "type": "array",
                 "items": {
                     "type": "object",
-                    "required": ["type", "body", "a", "b"],
+                    "required": ["type", "body"],
                     "properties": {
-                        "type": {"const": "distance"},
+                        "type": {"enum": ["distance", "frame_position"]},
                         "body": {"type": "string"},
+                        "frame": {"type": "string"},
+                        "xy": {"$ref": "#/$defs/point2"},
                         "a": {"$ref": "#/$defs/feature_ref"},
                         "b": {"$ref": "#/$defs/feature_ref"},
                         "min": {"type": "number", "minimum": 0},
                         "max": {"type": "number", "minimum": 0},
                     },
-                    "anyOf": [{"required": ["min"]}, {"required": ["max"]}],
+                    "if": {"properties": {"type": {"const": "frame_position"}}},
+                    "then": {"required": ["frame", "xy"]},
+                    "else": {
+                        "required": ["a", "b"],
+                        "anyOf": [{"required": ["min"]}, {"required": ["max"]}],
+                    },
                 },
+            },
+            "cams": {
+                "type": "array",
+                "description": "Prepared CAM declarations for pose sampling.",
             },
             "drivers": {
                 "type": "array",

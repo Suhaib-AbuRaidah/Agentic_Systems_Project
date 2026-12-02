@@ -1,49 +1,65 @@
-# Disc cam synthesis
+# Disc CAM synthesis
 
-Use `synthesize_cam_mechanism` when a rotating disc cam must produce a specified follower path or angle sequence. Choose the bodies and joints first. The solver fits adjustable joint frames and points to the requested motion, then computes the disc profile from the swept follower footprints.
+Use `synthesize_cam_mechanism` to prepare external disc CAMs and finalize their profiles from saved planar motion. Multiple CAMs can share one planar solve with linkages, spur gears, or racks.
 
-## Task JSON
+## Prepare a CAM task
 
-Use the `bodies`, `joints`, `targets`, `drivers`, `design`, `geometry_constraints` and `options` formats in `docs/sdk/common/43_planar_synthesis.md`. A cam with a guided follower can use a joint tree. Include the physical revolute, prismatic and fixed joints. Represent the cam-to-follower contact under `cam.contacts`. Use ground pose `[0, 0, 0]`, angles in radians, and consistent lengths in `"m"` or `"mm"` (`"mm"` by default).
-
-Supply at least one target and match its sample count to the input drive. Prescribe the cam's revolute driver with unwrapped angles, such as 64 samples from 0 to 2π for a full turn. Sample the follower motion law at the same angles. Use bounded `free` coordinates on frames or points to fit initial dimensions. Set `options.trajectory_tolerance` to the requested accuracy in task units.
-
-Add a `cam` object. This example assumes a millimetre task with bodies named `rotor` and `follower`.
+Write CAM definitions in a workspace JSON file. Use the same length units as the planar task and use radians for motion. Metres allow composition with the gear-pair and rack-and-pinion subtools.
 
 ```json
 {
-  "body": "rotor",
-  "center": [0, 0],
-  "thickness": 9,
-  "bore_radius": 5,
-  "contacts": [
+  "units": "m",
+  "cams": [
     {
-      "body": "follower",
-      "footprint": {"type": "circle", "center": [0, 0], "radius": 6}
+      "id": "rise",
+      "body": "rotor",
+      "shaft_frame": "shaft",
+      "center": [0, 0],
+      "thickness": 0.009,
+      "bore_radius": 0.005,
+      "contacts": [
+        {"body": "follower", "footprint": {"type": "circle", "center": [0, 0], "radius": 0.006}}
+      ],
+      "profile": {
+        "min_radius": 0.018,
+        "max_radius": 0.1,
+        "angular_samples": 720,
+        "motion_substeps": 4,
+        "contact_tolerance": 0.00035,
+        "penetration_tolerance": 0.00006
+      }
     }
-  ],
-  "profile": {
-    "min_radius": 18,
-    "max_radius": 100,
-    "angular_samples": 720,
-    "motion_substeps": 4,
-    "contact_tolerance": 0.35,
-    "penetration_tolerance": 0.06
-  }
+  ]
 }
 ```
 
-- `center` gives the profile and bore centre in cam-local XY. Thickness extends along local +Z. Make the shaft and joint geometry agree with the bore.
-- Each contact footprint is in the named follower's local XY. A circle takes `center` and `radius`, a polygon takes `vertices`, and a capsule takes endpoints `a`, `b` and `radius`. A single `contact` object is also accepted.
-- Profile radii bound the radial envelope. `angular_samples` supports 180 to 8192. The solver saves the denser of `motion_substeps` and `options.verify_substeps` for contact checks and playback. `numerical_inset`, `smoothing_sigma_bins` and `max_pressure_angle_deg` are optional. Penetration tolerance bounds intersection area by its square.
+- Give each CAM a unique `id`. Its `body` is a moving body in the planar task.
+- `center` gives the profile and bore center in cam-local XY. Thickness extends along local +Z.
+- Optional `shaft_frame` names a revolute joint frame on the CAM body. Prepare emits a `frame_position` constraint that sets its local XY to `center`.
+- Each footprint is in a follower's local XY. A circle uses `center` and `radius`. A polygon uses `vertices`. A capsule uses endpoints `a` and `b` and its `radius`. One `contact` object can replace the `contacts` array.
+- `angular_samples` ranges from 180 to 8192. `motion_substeps` requests up to 32 saved intermediate poses per waypoint interval and defaults to 4.
+- Optional profile fields include `numerical_inset`, `smoothing_sigma_bins`, and `max_pressure_angle_deg`. The penetration tolerance bounds the square root of overlap area.
 
-The solver supports one external disc with a single-valued radial profile and one or more followers. Contact validation covers the declared footprints at sampled poses. Design the physical guide and preload that maintain contact, and check clearance against the rest of the assembly.
+Call `synthesize_cam_mechanism` with `{"operation":"prepare","task_path":"cams.json"}`. Merge `planar_fragment` into the [planar task](43_planar_synthesis.md). Append `cams` and `geometry_constraints`, and take the larger `verify_substeps` value across inputs. Keep the joint graph, targets, drives, and any transmission fragments.
 
-## Solve, build and check
+### What each stage checks
 
-Call `synthesize_cam_mechanism` with `{"task_path":"cam_task.json"}`. Load `result_path` from Python after a successful solve. It holds the complete `cam_geometry.profile_xy_local`, optimized `mechanism.bodies` and `joints`, motion, and validation. The result retains the task units. Convert lengths to metres when building other parts or placing target frames.
+The planar optimizer enforces the known joint closures, transmission laws, prescribed drives, and design geometry. It fits the motion targets and saves intermediate poses. Supply the follower motion through targets or the other constraints in the joint graph.
 
-Create the rigid bodies named in the result, then attach the disc and apply the solved joint frames in `main.py`.
+Finalize constructs the unknown contour by sweeping the follower footprints through the saved poses and intersecting radial rays with their boundaries. It uses those poses as supplied, without calling IPOPT or computing new continuation states. The resulting profile is checked for radius bounds, bore fit, clearance, penetration, and pressure angle. Curvature estimates are diagnostic.
+
+## Solve and finalize
+
+1. Call `synthesize_planar_mechanism` with the merged task. Prepared CAM declarations allow a joint tree with guided followers.
+2. Pass the successful solve to `synthesize_cam_mechanism` with `{"operation":"finalize","task_path":"cams.json","planar_result_path":"planar_output/<id>/result.json"}`.
+3. Read the finalization status. `ready` means all CAM profiles passed their sampled checks. `needs_revision` includes diagnostics per CAM.
+4. Load `result_path` from Python. It contains the external solve's mechanism and motion, profiles in `cam_geometries`, and the post-solve checks in `validation.cams`.
+
+The tool registers the finalized result for compile when it can verify the original planar task. It can infer that path from a recent solve in the workspace. Pass `planar_task_path` explicitly when using another saved solve with a task digest. Finalization can also produce a profile file from solver results supplied directly.
+
+## Construct solids in main.py
+
+Create the rigid bodies and attach each disc with `build_cam_solid`. Use a CAM ID when the result contains multiple profiles. For a one-profile result, the ID is optional.
 
 ```python
 import json
@@ -55,34 +71,19 @@ from articraft.sdk.planar import apply_planar_joints
 result = json.loads(Path("cam_output/<id>/result.json").read_text())
 rotor = object_model.get_rigid_body("rotor")
 follower = object_model.get_rigid_body("follower")
-rotor.add(build_cam_solid(result), name="cam_disc")
+rotor.add(build_cam_solid(result, cam_id="rise"), name="cam_disc")
 apply_planar_joints(object_model, result)
-cam_targets = [follower.at((0, 0, 0))]  # Actual CAD feature, in task target order.
+cam_targets = [follower.at((0, 0, 0))]
 ```
 
-`build_cam_solid` extrudes the saved profile with its bore in SDK metres.
-`apply_planar_joints` also converts lengths and places the mechanism at the first solved pose.
-Declare a `BodyFrame` in `cam_targets` for each target, with local yaw if orientation is specified.
-In `run_tests`, iterate `planar_motion_states(object_model, result)` with `ctx.state(state)`
-to check contact and clearance on the actual shapes. Keep the task and result files during
-mesh-only repairs. The default USDZ workflow verifies the saved synthesis poses and exports
-viewer playback.
+Declare one `BodyFrame` in `cam_targets` per planar target, in task order. Use the actual CAD features and their local yaw. In `run_tests()`, iterate `planar_motion_states(object_model, result)` and check the bodies at those poses. The default USDZ workflow verifies saved poses and exports playback.
 
 ## Verify with Chrono
 
-Select [FCStd for the run](51_freecad_export.md). Use the same disc, joint helper, and
-`cam_targets`. Compile registers the path mate and the independent cam drive.
-Declare only the cam shaft in the task's `drivers`. Put follower motion in `targets`.
-Merge a [rack-and-pinion fragment](55_rack_and_pinion_synthesis.md) into a task in metres to include its transmission in the solve.
+Use [FCStd](51_freecad_export.md) to solve the rebuilt assembly with native mates. Compile adds the synthesized transmissions and one path mate per CAM. The path tracks the center of a circular roller along an outward offset of the disc profile. Compilation checks the resulting target poses and each roller's gap and penetration.
 
-The roller center follows an outward offset of the physical rim by its radius.
-The compiler fits a spline to that offset and checks its accuracy before export.
-The synthesized disc keeps its original profile. Chrono solves follower motion from the
-path mate. Compilation checks the resulting target poses, gap, and penetration.
-`planar_motion_states(...)` supplies these solved poses to authored tests during FCStd compilation.
+This workflow requires one circular roller per CAM and a unique ground revolute joint for each shaft. Each shaft needs a prescribed drive or a transmission connection to one. The number of free coordinates must equal the number of independent drives plus roller contacts before adding the path mates. Use the saved poses for mechanisms with other footprint types or multiple followers on one CAM.
 
-The FCStd workflow supports one circular roller and a unique revolute input between cam and ground.
-The joint graph must have two free planar coordinates before adding the roller mate.
-Polygon or capsule followers, multiple contacts, separately authored mates or drives, and offsets that
-cannot be represented within tolerance are rejected. The legacy synthesis solver still accepts
-the footprint types listed above.
+## Legacy standalone workflow
+
+The existing `{"task_path":"cam_task.json"}` call accepts the full planar task with a single `cam` object. The units default to millimetres. It still performs one planar solve followed by profile construction. Existing `cam_geometry` and `validation.cam` fields remain available for single-CAM results.

@@ -241,11 +241,10 @@ For rack-and-pinion motion, read `docs/sdk/common/55_rack_and_pinion_synthesis.m
 Prepare a rack constraint fragment before the planar or CAM solve. Finalize the pinion
 and rack after the solve, then build both solids in `main.py`.
 
-For a rotating disc cam and follower with specified motion, use
-`synthesize_cam_mechanism` before building final geometry. Read
-`docs/sdk/common/44_cam_synthesis.md`. Build the disc from the accepted profile and
-apply the optimized joint frames. In FCStd mode, compile adds the roller path and cam
-input drive.
+For rotating discs with specified follower motion, read `docs/sdk/common/44_cam_synthesis.md`.
+Prepare CAMs with `synthesize_cam_mechanism` and merge their fragments into one planar task.
+Finalize the profiles from the saved planar result. Use the accepted profiles and optimized
+joint frames in `main.py`. In FCStd mode, compile adds roller paths and independent drives.
 
 For closed-loop planar linkages and planar transmissions with a specified path, pose sequence, or joint motion,
 use `synthesize_planar_mechanism` before building final geometry. Read

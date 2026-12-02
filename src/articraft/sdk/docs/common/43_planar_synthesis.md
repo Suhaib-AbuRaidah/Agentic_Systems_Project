@@ -15,7 +15,8 @@ Write a workspace JSON object with these fields:
 | `targets` | `[{"body":"coupler","frame":"tip","positions":[[0.1,0.04],[0.11,0.05]],"orientations":[0.2,0.2]}]`. Positions can use a named `point` instead of `frame`. A body's `points` map uses local `[x,y]`. Orientation without a frame refers to the body. |
 | `drivers` | Optional `[{"joint":"hinge","values":[0.2,0.4]}]`. Motion-only tasks can omit targets and provide at least two prescribed driver values. A driver without values can specify `"monotonic":"increasing"` or `"decreasing"` when targets exist. |
 | `design` | Prefer `{"mode":"explicit"}`. Mark adjustable attachments with `{"pose":[0.08,0,0],"free":["x"],"bounds":{"x":[0.06,0.1]}}`. For points use `xy` instead of `pose`. |
-| `geometry_constraints` | Optional body-local distances, e.g. `{"type":"distance","body":"crank","a":["frame","prox"],"b":["frame","dist"],"min":0.04,"max":0.09}` inside the list. |
+| `geometry_constraints` | Optional body-local distances, e.g. `{"type":"distance","body":"crank","a":["frame","prox"],"b":["frame","dist"],"min":0.04,"max":0.09}`. Use `{"type":"frame_position","body":"rotor","frame":"shaft","xy":[0,0]}` to require a local frame position. |
+| `cams` | Definitions from [CAM prepare](44_cam_synthesis.md). They request intermediate poses and allow a joint tree. Profile checks happen during CAM finalization. |
 | `options` | `trajectory_tolerance` (default 0.001 m), `orientation_tolerance` (default 0.05 rad), `closure_tolerance` (default 0.000001 m), `angular_closure_tolerance` (default 0.000001 rad), `verify_substeps` (default 2). Preserve the user's limits. |
 
 Sample equations into ordered target rows before calling the tool. Use matching counts for targets and prescribed drives, repeat a fixed yaw at each sample, and use unwrapped angles. For mechanisms with multiple independent inputs, prescribe enough drives to determine the intended motion between samples.

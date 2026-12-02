@@ -39,7 +39,7 @@ def _metres_per_unit(units: str) -> float:
 
 def _planar_scale(result: Mapping[str, Any]) -> float:
     mechanism = result["mechanism"]
-    if "cam_geometry" in result or mechanism.get("transmissions"):
+    if "cam_geometry" in result or mechanism.get("cams") or mechanism.get("transmissions"):
         return _metres_per_unit(mechanism.get("units", "m"))
     return 1.0
 
@@ -133,6 +133,7 @@ def _planar_graph(model: RigidBodyAssembly, result: Mapping[str, Any]) -> Resolv
     joints = {item.joint.name: item.joint for item in resolved.joints}
     if joints.keys() != expected.keys() or (
         "cam_geometry" not in result
+        and not mechanism.get("cams")
         and not mechanism.get("transmissions")
         and not resolved.has_closed_loops
     ):
@@ -153,6 +154,7 @@ def apply_planar_drives(
     result: Mapping[str, Any],
     *,
     cam_joint: str | None = None,
+    passive_contacts: int = 0,
 ) -> float:
     """Register only the prescribed or inferred independent synthesis coordinates."""
     resolved = _planar_graph(model, result)
@@ -169,7 +171,7 @@ def apply_planar_drives(
     if not sources:
         raise ValueError("No independent planar drive was prescribed or inferred by synthesis")
     if cam_joint is None:
-        mobility = result["validation"]["sampled_mobility_rank_min"]
+        mobility = result["validation"]["sampled_mobility_rank_min"] - passive_contacts
         if len(sources) != mobility:
             raise ValueError(
                 f"Chrono planar verification requires {mobility} independent drives. "
@@ -323,11 +325,17 @@ def planar_motion_states(
         yield state
 
 
-def load_planar_result(task: Path, result_path: Path, *, cam: bool) -> dict[str, Any]:
+def load_planar_result(
+    task: Path, result_path: Path, *, cam: bool, cam_task: Path | None = None
+) -> dict[str, Any]:
     result = json.loads(result_path.read_text())
     if hashlib.sha256(task.read_bytes()).hexdigest() != result["task_digest"]:
         name = "Cam" if cam else "Planar"
         raise ValueError(f"{name} task changed since synthesis")
+    if cam_task is not None and hashlib.sha256(cam_task.read_bytes()).hexdigest() != result.get(
+        "cam_task_digest"
+    ):
+        raise ValueError("CAM profile task changed since finalization")
     return result
 
 
@@ -339,15 +347,21 @@ def verify_planar_motion(
     *,
     preview_path: Path | None = None,
     cam: bool = False,
-    contact: RollerContact | None = None,
+    contact: RollerContact | Mapping[str, RollerContact] | None = None,
+    cam_task: Path | None = None,
 ) -> None:
     """Check the rebuilt planar or cam motion against the original targets."""
     spec = json.loads(task.read_bytes())
-    result = load_planar_result(task, result_path, cam=cam)
+    result = load_planar_result(task, result_path, cam=cam, cam_task=cam_task)
     label = "cam" if cam else "planar"
     accepted = result["status"] == "success"
     if cam and accepted:
-        accepted = result["validation"]["cam"]["cam_contact_pass"]
+        validation = result["validation"]
+        accepted = (
+            validation["cam_contact_pass"]
+            if "cam_contact_pass" in validation
+            else validation["cam"]["cam_contact_pass"]
+        )
     if not ctx.check(f"{label} synthesis accepted", accepted):
         return
     scale = _planar_scale(result)
@@ -379,7 +393,9 @@ def verify_planar_motion(
     position_error = angle_error = 0.0
     transmission_length_error = transmission_angle_error = 0.0
     transmissions = list(_planar_transmissions(ctx.model, result))
-    gap = penetration = 0.0
+    contacts = contact if isinstance(contact, Mapping) else ({"cam": contact} if contact else {})
+    gaps = dict.fromkeys(contacts, 0.0)
+    penetrations = dict.fromkeys(contacts, 0.0)
     count = 0
     frames = []
     achieved = []
@@ -402,10 +418,10 @@ def verify_planar_motion(
                 transmission_length_error = max(transmission_length_error, coordinate_error)
                 actual = float(delta[1])
             transmission_length_error = max(transmission_length_error, abs(actual - separation))
-        if contact is not None:
-            signed_gap = contact.gap(state)
-            gap = max(gap, signed_gap)
-            penetration = max(penetration, -signed_gap)
+        for name, roller in contacts.items():
+            signed_gap = roller.gap(state)
+            gaps[name] = max(gaps[name], signed_gap)
+            penetrations[name] = max(penetrations[name], -signed_gap)
         if preview_path is not None:
             bodies = {}
             for name in state.body_poses:
@@ -445,7 +461,7 @@ def verify_planar_motion(
             if "orientations" in target:
                 angle = math.atan2(pose[1, 0], pose[0, 0]) - target["orientations"][index]
                 angle_error = max(angle_error, abs(math.remainder(angle, math.tau)))
-    options = result["mechanism"]["options"] if cam else spec.get("options", {})
+    options = (result["mechanism"] if cam else spec).get("options", {})
     position_limit = options.get("trajectory_tolerance", 0.001) * scale
     angle_limit = options.get("orientation_tolerance", 0.05)
     ctx.record_metric(f"{label} waypoint position error", position_error, unit="m")
@@ -474,14 +490,16 @@ def verify_planar_motion(
             and transmission_angle_error <= angle_tolerance,
             "Rebuilt joint coordinates or pitch geometry exceed transmission tolerances.",
         )
-    if contact is not None:
-        ctx.record_metric("cam roller maximum gap", gap, unit="m")
-        ctx.record_metric("cam roller maximum penetration", penetration, unit="m")
+    for name, roller in contacts.items():
+        prefix = "cam roller" if len(contacts) == 1 else f"cam {name} roller"
+        gap, penetration = gaps[name], penetrations[name]
+        ctx.record_metric(f"{prefix} maximum gap", gap, unit="m")
+        ctx.record_metric(f"{prefix} maximum penetration", penetration, unit="m")
         ctx.check(
-            "cam roller contact on the physical profile",
-            gap <= contact.gap_tolerance and penetration <= contact.penetration_tolerance + 1e-8,
+            f"{prefix} contact on the physical profile",
+            gap <= roller.gap_tolerance and penetration <= roller.penetration_tolerance + 1e-8,
             f"Maximum gap {gap:.6g} m and penetration {penetration:.6g} m. "
-            f"Limits are {contact.gap_tolerance:.6g} m and {contact.penetration_tolerance:.6g} m.",
+            f"Limits are {roller.gap_tolerance:.6g} m and {roller.penetration_tolerance:.6g} m.",
         )
     if preview_path is not None and ctx.report().passed:
         preview: dict[str, Any] = {"schema_version": 1, "body_frames": frames}

@@ -12,10 +12,14 @@ def main(task: Path, output: Path) -> None:
 
     raw = task.read_bytes()
     spec = json.loads(raw)
+    units = spec.get("units", "m")
+    has_cams = "cams" in spec
     solver = PlanarModel(spec)
-    if spec.get("units", "m") != "m" or solver.bodies[solver.ground]["pose"] != [0, 0, 0]:
+    if (units != "m" and not (has_cams and units == "mm")) or solver.bodies[solver.ground][
+        "pose"
+    ] != [0, 0, 0]:
         raise ValueError("Use metres and radians, with the ground pose at [0, 0, 0]")
-    if not solver.transmissions and len(solver.joints) < len(solver.bodies):
+    if not (has_cams or solver.transmissions) and len(solver.joints) < len(solver.bodies):
         raise ValueError("Planar synthesis requires a closed joint loop or a transmission")
     if (
         solver.K > 200
@@ -24,14 +28,16 @@ def main(task: Path, output: Path) -> None:
     ):
         raise ValueError("At most 200 samples, 20 bodies, and 40 joints and transmissions combined")
     options = solver.options
-    options.setdefault("trajectory_tolerance", 0.001)
+    options.setdefault("trajectory_tolerance", 1.0 if units == "mm" else 0.001)
     for name in (
         "closure_tolerance",
         "driver_tolerance",
         "angular_closure_tolerance",
         "angular_driver_tolerance",
     ):
-        options.setdefault(name, 1e-6)
+        options.setdefault(
+            name, 0.001 if units == "mm" and not name.startswith("angular") else 1e-6
+        )
     for name in (
         "trajectory_tolerance",
         "orientation_tolerance",
@@ -42,10 +48,19 @@ def main(task: Path, output: Path) -> None:
     ):
         if name in options and (not math.isfinite(options[name]) or options[name] <= 0):
             raise ValueError(f"{name} must be positive and finite")
-    for name, default, limit in (("verify_substeps", 2, 20), ("max_iter", 700, 2000)):
+    for name, default, limit in (
+        ("verify_substeps", 2, 32 if has_cams else 20),
+        ("max_iter", 700, 2000),
+    ):
         n = options.get(name, default)
-        if type(n) is not int or not 1 <= n <= limit:
-            raise ValueError(f"{name} must be an integer from 1 to {limit}")
+        minimum = 0 if has_cams and name == "verify_substeps" else 1
+        if type(n) is not int or not minimum <= n <= limit:
+            raise ValueError(f"{name} must be an integer from {minimum} to {limit}")
+    if has_cams:
+        from articraft.sdk.special_mechanisms.cam import validate_cam_graph
+
+        needed = validate_cam_graph(spec, solver.spec)
+        options["verify_substeps"] = max(options.get("verify_substeps", 2), needed, 1)
     print(
         f"[trajectory] Solving planar linkage with {len(solver.bodies)} bodies, "
         f"{len(solver.transmissions)} transmissions, "

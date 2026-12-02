@@ -18,11 +18,19 @@ from articraft.sdk.frames import BodyFrame
 from articraft.sdk.planar import _metres_per_unit, apply_planar_drives
 
 
-def build_cam_solid(result: Mapping[str, Any]) -> Part:
+def build_cam_solid(result: Mapping[str, Any], *, cam_id: str | None = None) -> Part:
     """Extrude an accepted body-local cam profile in metres, including its bore."""
     if result["status"] != "success":
         raise ValueError("Build geometry from a successful cam synthesis result")
-    geometry = result["cam_geometry"]
+    geometries = result.get("cam_geometries")
+    if cam_id is not None:
+        if not geometries or cam_id not in geometries:
+            raise ValueError(f"Unknown synthesized CAM {cam_id!r}")
+        geometry = geometries[cam_id]
+    elif "cam_geometry" in result:
+        geometry = result["cam_geometry"]
+    else:
+        raise ValueError("Select a CAM by ID when building a result with multiple profiles")
     scale = _metres_per_unit(geometry["units"])
     points = _profile_points(geometry)
     sketch: Compound = Polygon(*points, align=None)
@@ -59,46 +67,108 @@ class RollerContact:
 def apply_cam_motion(
     model: RigidBodyAssembly, result: Mapping[str, Any]
 ) -> tuple[float, RollerContact]:
-    """Add the passive roller path and the independently prescribed cam drive."""
+    """Add the passive roller path and drive for a single CAM result."""
+    if len(result.get("cam_geometries", ())) > 1:
+        raise ValueError("Use apply_cam_motions for a result with multiple CAM profiles")
+    duration, contacts = apply_cam_motions(model, result)
+    return duration, next(iter(contacts.values()))
+
+
+def apply_cam_motions(
+    model: RigidBodyAssembly, result: Mapping[str, Any]
+) -> tuple[float, dict[str, RollerContact]]:
+    """Add one roller path per CAM and the independent prescribed drives."""
     mechanism = result["mechanism"]
-    cam_spec = mechanism["cam"]
-    contacts = cam_spec.get("contacts")
-    if contacts is None:
-        contacts = [cam_spec["contact"]]
-    if len(contacts) != 1 or contacts[0]["footprint"]["type"] != "circle":
-        raise ValueError("Chrono CAM supports one circular roller footprint per cam")
+    cams = (
+        {spec["id"]: spec for spec in mechanism["cams"]}
+        if "cams" in mechanism
+        else {"cam": mechanism["cam"]}
+    )
+    rollers = {}
+    for name, cam_spec in cams.items():
+        contacts = cam_spec.get("contacts")
+        if contacts is None:
+            contacts = [cam_spec["contact"]]
+        if len(contacts) != 1 or contacts[0]["footprint"]["type"] != "circle":
+            raise ValueError("Chrono CAM supports one circular roller footprint per cam")
+        rollers[name] = contacts[0]
     validation = result["validation"]
-    if {validation["sampled_mobility_rank_min"], validation["sampled_mobility_rank_max"]} != {2}:
-        raise ValueError("Chrono CAM requires two free planar coordinates before adding contact")
+    drives = {driver["joint"] for driver in mechanism.get("drivers", ()) if "values" in driver}
+    mobility = len(drives) + len(cams)
+    if not drives or {
+        validation["sampled_mobility_rank_min"],
+        validation["sampled_mobility_rank_max"],
+    } != {mobility}:
+        raise ValueError(
+            "Chrono CAM needs prescribed drives and one free planar coordinate per roller before adding contact"
+        )
     if model.mates:
         raise ValueError(
             "Chrono CAM adds the synthesized roller path and supports no additional mates"
         )
 
-    geometry = result["cam_geometry"]
-    cam_name = geometry["cam_body"]
     ground = next(body["id"] for body in mechanism["bodies"] if body.get("ground"))
-    inputs = [
-        joint["id"]
-        for joint in mechanism["joints"]
-        if joint["type"] == "revolute" and {joint["a"][0], joint["b"][0]} == {ground, cam_name}
-    ]
-    if len(inputs) != 1:
-        raise ValueError("Chrono CAM requires a unique revolute input between the cam and ground")
+    reachable = drives.copy()
+    couplings = [set(item["joints"]) for item in mechanism.get("transmissions", ())]
+    while True:
+        connected = reachable.union(*(pair for pair in couplings if reachable & pair))
+        if connected == reachable:
+            break
+        reachable = connected
 
+    geometries = (
+        result["cam_geometries"] if "cam_geometries" in result else {"cam": result["cam_geometry"]}
+    )
+    checks = validation["cams"] if "cams" in validation else {"cam": validation["cam"]}
+    reference = model.resolve().reference_state
+    paths = {}
+    for name, geometry in geometries.items():
+        cam_name = geometry["cam_body"]
+        inputs = [
+            joint["id"]
+            for joint in mechanism["joints"]
+            if joint["type"] == "revolute" and {joint["a"][0], joint["b"][0]} == {ground, cam_name}
+        ]
+        if len(inputs) != 1:
+            raise ValueError(
+                "Chrono CAM requires a unique revolute input between each cam and ground"
+            )
+        if inputs[0] not in reachable:
+            raise ValueError(
+                f"Chrono CAM shaft {inputs[0]!r} requires a prescribed drive or transmission"
+            )
+        paths[name] = _cam_contact(
+            model, reference, geometry, rollers[name], checks[name], mechanism.get("options", {})
+        )
+    duration = apply_planar_drives(model, result, passive_contacts=len(paths))
+    for name, (contact, cam, curve) in paths.items():
+        mate_name = (
+            "synthesized_roller_path" if len(paths) == 1 else f"synthesized_roller_path_{name}"
+        )
+        model.mate(mate_name, "path", contact.centre, cam, curve=curve)
+    return duration, {name: contact for name, (contact, _, _) in paths.items()}
+
+
+def _cam_contact(
+    model: RigidBodyAssembly,
+    reference: PhysicsState,
+    geometry: Mapping[str, Any],
+    roller: Mapping[str, Any],
+    contact_spec: Mapping[str, Any],
+    options: Mapping[str, Any],
+) -> tuple[RollerContact, RigidBody, Edge]:
+    cam_name = geometry["cam_body"]
     profile = Profile(_profile_points(geometry))
     scale = _metres_per_unit(geometry["units"])
-    footprint = contacts[0]["footprint"]
+    footprint = roller["footprint"]
     radius = footprint["radius"] * scale
-    contact_spec = validation["cam"]
     gap_tolerance = contact_spec["contact_tolerance_length_units"] * scale
     penetration_tolerance = contact_spec["penetration_tolerance_length_units"] * scale
-    budget = min(gap_tolerance, mechanism["options"].get("trajectory_tolerance", 0.001) * scale)
+    budget = min(gap_tolerance, options.get("trajectory_tolerance", 0.001) * scale)
     budget = min(budget, penetration_tolerance) if penetration_tolerance else budget
 
     cam = model.get_rigid_body(cam_name)
-    follower = model.get_rigid_body(contacts[0]["body"])
-    reference = model.resolve().reference_state
+    follower = model.get_rigid_body(roller["body"])
     plane = geometry["thickness"] * scale / 2
     relation = np.linalg.solve(reference.matrix(follower), reference.matrix(cam))
     z = float((relation @ (0, 0, plane, 1))[2])
@@ -111,10 +181,7 @@ def apply_cam_motion(
         gap_tolerance,
         penetration_tolerance,
     )
-    curve = _roller_path(profile, radius, plane, budget)
-    duration = apply_planar_drives(model, result, cam_joint=inputs[0])
-    model.mate("synthesized_roller_path", "path", contact.centre, cam, curve=curve)
-    return duration, contact
+    return contact, cam, _roller_path(profile, radius, plane, budget)
 
 
 def _roller_path(profile: Profile, radius: float, z: float, tolerance: float) -> Edge:
