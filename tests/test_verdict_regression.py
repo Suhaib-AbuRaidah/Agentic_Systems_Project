@@ -15,6 +15,7 @@ fixture in the same pull request and explain why in its description:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -75,7 +76,13 @@ def recheck(run: str, scratch: Path) -> dict[str, Any]:
         "verdict": (REVIEW_LABEL if reasons else "PASS") if passed else "FAIL",
         "reasons": reasons,
         "failures": dict(sorted(failures.items())),
+        "error": "" if passed else str(payload.get("error") or ""),
     }
+
+
+def _compared(result: dict[str, Any]) -> dict[str, Any]:
+    """The fields the fixture pins; the compile error only explains a mismatch."""
+    return {key: result[key] for key in ("verdict", "reasons", "failures")}
 
 
 def recheck_all(scratch: Path) -> dict[str, dict[str, Any]]:
@@ -101,14 +108,36 @@ def test_the_fixture_lists_every_committed_run() -> None:
 
 @pytest.mark.parametrize("run", committed_runs())
 def test_verdict_is_unchanged(run: str, rechecked: dict[str, dict[str, Any]]) -> None:
-    assert rechecked[run] == _expected()["runs"][run], (
+    error = rechecked[run]["error"]
+    assert _compared(rechecked[run]) == _expected()["runs"][run], (
         f"{run}: the verifier's verdict changed. If this is intended, regenerate "
         "tests/fixtures/expected_verdicts.json and explain the change in the PR."
+        + (f" Compile error: {error[:300]}" if error else "")
+    )
+
+
+@pytest.mark.parametrize("run", committed_runs())
+def test_committed_solver_tasks_match_their_digests(run: str) -> None:
+    """A solver result records a SHA-256 of its task file; the committed bytes must match.
+
+    Line-ending conversion on checkout (core.autocrlf) changes the task file's bytes
+    on one platform and not the other; .gitattributes keeps docs/demo_runs exact.
+    """
+    request_path = ROOT / run / "trajectory_request.json"
+    if not request_path.is_file():
+        pytest.skip("no solver request in this run")
+    request = json.loads(request_path.read_text(encoding="utf-8"))
+    workspace = ROOT / run / "workspace"
+    result = json.loads((workspace / request["output"] / "result.json").read_text("utf-8"))
+    task_bytes = (workspace / request["task"]).read_bytes()
+    assert hashlib.sha256(task_bytes).hexdigest() == result["task_digest"], (
+        f"{run}: {request['task']} no longer matches the digest its solver recorded. "
+        "Were its line endings converted? docs/demo_runs must stay byte-exact (-text)."
     )
 
 
 def write(scratch: Path) -> None:
-    runs = recheck_all(scratch)
+    runs = {run: _compared(result) for run, result in recheck_all(scratch).items()}
     EXPECTED.parent.mkdir(parents=True, exist_ok=True)
     payload = {"verifier": VERIFIER, "fields": FIELDS, "runs": runs}
     text = json.dumps(payload, indent=2, ensure_ascii=False)
