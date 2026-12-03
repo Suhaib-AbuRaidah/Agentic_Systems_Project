@@ -25,7 +25,7 @@ The agent does these steps for each run:
 7. It saves the final status and the artifact path.
 
 The loop has a turn limit. It also stops after three empty model responses. Success requires
-a current compile and an exported USDZ or FCStd file.
+a current compile and an exported USDZ, FCStd, or URDF file.
 
 ## Prompts and tools
 
@@ -69,9 +69,10 @@ object_model = build_object_model()
 def run_tests() -> TestReport: ...
 ```
 
-The worker loads `main.py` and selects the run's export format. The USDZ path runs checks before
-export. The FCStd path exports and reopens the file so Chrono can solve motion before authored
-checks run. See the [format selection guide](../src/articraft/sdk/docs/common/51_freecad_export.md).
+The worker loads `main.py` and selects the run's export format. The USDZ and URDF paths run checks
+before export. URDF exports a bundle with relative OBJ meshes and available base-color textures.
+The FCStd path exports and reopens the file so Chrono can solve motion before authored checks run.
+See the [format selection guide](../src/articraft/sdk/docs/common/51_freecad_export.md).
 
 The model receives compile signals. The command line interface and run record retain the
 result. The agent saves a digest after each successful compile and publishes only an artifact
