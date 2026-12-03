@@ -40,6 +40,10 @@ Write CAM definitions in a workspace JSON file. Use the same length units as the
 - `angular_samples` ranges from 180 to 8192. `motion_substeps` requests up to 32 saved intermediate poses per waypoint interval and defaults to 4.
 - Optional profile fields include `numerical_inset`, `smoothing_sigma_bins`, and `max_pressure_angle_deg`. The penetration tolerance bounds the square root of overlap area.
 
+For a simple full turn, start with 73 waypoints at 5-degree spacing and four intermediate poses per interval.
+Include rise, dwell, and return boundaries. Keep any user-specified waypoint counts or sampling requirements.
+Refine the motion sampling when accuracy or contact checks need finer resolution.
+
 Call `synthesize_cam_mechanism` with `{"operation":"prepare","task_path":"cams.json"}`. Load the JSON at `fragment_path` and merge it into the [shared planar task](56_special_mechanisms.md). Append `cams` and `geometry_constraints`, and take the larger `verify_substeps` value across inputs. Keep the joint graph, targets, drives, and any transmission fragments.
 
 ### What each stage checks
@@ -52,8 +56,13 @@ Finalize constructs the unknown contour by sweeping the follower footprints thro
 
 1. Call `synthesize_planar_mechanism` with the merged task. Prepared CAM declarations allow a joint tree with guided followers.
 2. Pass the successful solve to `synthesize_cam_mechanism` with `{"operation":"finalize","task_path":"cams.json","planar_result_path":"planar_output/<id>/result.json"}`.
-3. Read the finalization status. `ready` means all CAM profiles passed their sampled checks. For `needs_revision`, read `validation.cams` in the result file.
-4. Load `result_path` from Python. It contains the external solve's mechanism and motion, profiles in `cam_geometries`, and the post-solve checks in `validation.cams`.
+3. Read the finalization status. `ready` means all CAM profiles passed their sampled checks. For `needs_revision`, inspect `validation.cams` in the result file for a summary.
+4. Load `result_path` with `load_cam_result(...)`. It returns the solved mechanism and motion, profiles in `cam_geometries`, and full checks in `validation.cams`.
+
+Finalization saves a small `result.json` that links to the shared planar solve, `cam_profiles.json`, and `cam_diagnostics.json`.
+The planar result holds the full motion. The other files hold one copy of each profile and its detailed checks.
+The tool returns `profiles_path` and `diagnostics_path` for direct inspection. Keep the files at their recorded relative paths.
+`load_cam_result` checks that the linked planar solve matches the one used for finalization. It also loads legacy inline results.
 
 The tool registers the finalized result for compile when it can verify the original planar task. It can infer that path from a recent solve in the workspace. Pass `planar_task_path` explicitly when using another saved solve with a task digest. Finalization can also produce a profile file from solver results supplied directly.
 
@@ -62,13 +71,10 @@ The tool registers the finalized result for compile when it can verify the origi
 Create the rigid bodies and attach each disc with `build_cam_solid`. Use a CAM ID when the result contains multiple profiles. For a one-profile result, the ID is optional.
 
 ```python
-import json
-from pathlib import Path
-
-from articraft.sdk.cam import build_cam_solid
+from articraft.sdk.cam import build_cam_solid, load_cam_result
 from articraft.sdk.planar import apply_planar_joints
 
-result = json.loads(Path("cam_output/<id>/result.json").read_text())
+result = load_cam_result("cam_output/<id>/result.json")
 rotor = object_model.get_rigid_body("rotor")
 follower = object_model.get_rigid_body("follower")
 rotor.add(build_cam_solid(result, cam_id="rise"), name="cam_disc")

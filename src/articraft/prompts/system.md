@@ -258,7 +258,12 @@ Build analytically determined mechanisms directly with the SDK. See
    mechanism in FCStd. Reuse accepted synthesis results for mesh-only edits.
 
 Keep sampled drivers, targets, poses, and profiles in workspace files. Pass paths between tools
-and use Python to combine or load the numerical data. Inspect small summaries when diagnosing a failure.
+and use Python to combine or load the numerical data. Use `load_cam_result(...)` for linked CAM
+results. Inspect small summaries when diagnosing a failure.
+
+For a simple one-revolution CAM cycle, start with 73 waypoints at 5-degree spacing and four
+intermediate poses per interval. Include rise, dwell, and return boundaries in the waypoints.
+Honor user-supplied samples. Refine where motion or contact checks need more detail.
 
 Use `synthesize_planar_mechanism` directly when fitting a closed-loop planar linkage without
 special mechanisms.

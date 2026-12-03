@@ -7,6 +7,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass
 
+from articraft.sdk._cam_result import add_cam_aliases
 from articraft.sdk._cam_synthesis import CamProfileSpec, read_cam_profile, synthesize_profile
 from articraft.sdk._planar_synthesis import SpecificationError, frame_spec
 from articraft.sdk.special_mechanisms._common import named_records
@@ -169,12 +170,5 @@ def finalize_cam_mechanism(
         },
     )
     result["validation"].update(cams=validation, cam_contact_pass=passed)
-    if len(geometries) == 1:
-        result["cam_geometry"] = next(iter(geometries.values()))
-        result["validation"]["cam"] = next(iter(validation.values()))
-        result["mechanism"].setdefault("cam", task.records[0])
-    else:
-        result.pop("cam_geometry", None)
-        result["validation"].pop("cam", None)
-        result["mechanism"].pop("cam", None)
+    add_cam_aliases(result)
     return result

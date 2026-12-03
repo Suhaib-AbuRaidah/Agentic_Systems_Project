@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from articraft.sdk._cam_result import load_cam_result
 from articraft.sdk._synthesis import task_digest
 from articraft.sdk.planar import _metres_per_unit
 from articraft.sdk.trajectory import _read_tcp
@@ -69,7 +70,7 @@ def load_targets(
         path.relative_to(workspace)
     if not task.is_file() or not result_path.is_file():
         return []
-    result = json.loads(result_path.read_text())
+    result = load_cam_result(result_path, workspace=workspace)
     spec = json.loads(task.read_text())
     if request.get("kind") not in ("planar", "cam"):
         published = run / "result" / "trajectories" / f"{source.stem}.json"

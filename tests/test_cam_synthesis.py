@@ -12,23 +12,21 @@ from harness import WarmEnvironment, run
 from articraft.agent.tools import ToolContext, get
 from articraft.agent.workspace.local import LocalWorkspace
 from articraft.sdk import RigidBodyAssembly
-from articraft.sdk.cam import apply_cam_motion, build_cam_solid
+from articraft.sdk.cam import apply_cam_motion, build_cam_solid, load_cam_result
 from articraft.sdk.chrono import ChronoKinematics
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "cam_example_input.json"
 
 MAIN = """
-import json
 from itertools import islice
-from pathlib import Path
 
 from build123d import Align, Box, Cylinder, Pos
 
 from articraft.sdk import RigidBodyAssembly, TestContext
-from articraft.sdk.cam import build_cam_solid
+from articraft.sdk.cam import build_cam_solid, load_cam_result
 from articraft.sdk.planar import apply_planar_joints, planar_motion_states
 
-result = json.loads(Path({result_path!r}).read_text())
+result = load_cam_result({result_path!r})
 object_model = RigidBodyAssembly("disc_cam")
 ground = object_model.rigid_body("ground")
 rotor = object_model.rigid_body("rotor")
@@ -120,7 +118,7 @@ def test_cam_tool_builds_and_compiles_saved_motion(
         assert feedback["status"] == "ready", feedback
         assert feedback["registered_for_compile"]
         assert planar_report.read_bytes() == original
-        result = json.loads((workspace / feedback["result_path"]).read_text())
+        result = load_cam_result(workspace / feedback["result_path"])
         assert next(
             change["optimized"]
             for change in result["design_changes"]
@@ -128,13 +126,19 @@ def test_cam_tool_builds_and_compiles_saved_motion(
         ) == pytest.approx(0, abs=1e-5)
         assert result["motion"] == json.loads(original)["motion"]
         assert result["optimization"] == json.loads(original)["optimization"]
+        assert result["cam_geometry"] is result["cam_geometries"]["main"]
+        assert result["validation"]["cam"] is result["validation"]["cams"]["main"]
+        planar_report.write_bytes(original + b"\n")
+        with pytest.raises(ValueError, match="planar result changed"):
+            load_cam_result(workspace / feedback["result_path"])
+        planar_report.write_bytes(original)
     else:
         task.write_text(json.dumps(spec))
         feedback = run(tool.run(context, {"task_path": task.name}))
         assert feedback["status"] == "success", feedback
 
     saved = workspace / feedback["result_path"]
-    report = json.loads(saved.read_text())
+    report = load_cam_result(saved)
     assert report["validation"]["cam_contact_pass"]
     assert report["design_changes"][0]["optimized"] == pytest.approx(0, abs=0.001)
     geometry = report["cam_geometry"]

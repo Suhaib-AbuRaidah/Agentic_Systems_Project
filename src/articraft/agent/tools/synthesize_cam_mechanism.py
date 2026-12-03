@@ -32,24 +32,6 @@ def _source_task(root: Path, args: dict, request_path: Path, result: Path) -> Pa
     return None
 
 
-def _cam_summary(validation: dict) -> dict:
-    contact = validation["contact"]
-    return {
-        "cam_contact_pass": validation["cam_contact_pass"],
-        "min_profile_radius": validation["min_profile_radius"],
-        "max_profile_radius": validation["max_profile_radius"],
-        "max_contact_gap_length_units": contact.get("max_contact_gap_length_units"),
-        "max_overlap_area_length_units_squared": contact.get(
-            "max_overlap_area_length_units_squared"
-        ),
-        "peak_pressure_angle_degrees_estimate": contact.get("peak_pressure_angle_degrees_estimate"),
-        "min_abs_profile_curvature_radius_length_units_estimate": contact.get(
-            "min_abs_profile_curvature_radius_length_units_estimate"
-        ),
-        "warnings": validation["warnings"],
-    }
-
-
 async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     root = context.workspace.resolve()
     task = workspace_path(root, str(args["task_path"]))
@@ -68,6 +50,11 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
                 root, "cam_output", "planar_fragment.json", prepared["planar_fragment"]
             ),
             "post_solve_checks": prepared["post_solve_checks"],
+            "sampling_note": (
+                "For a simple CAM cycle, start with 5-degree waypoint spacing and four intermediate "
+                "poses per interval. Include motion segment boundaries and honor requested sampling. "
+                "Refine where motion or contact checks need it."
+            ),
         }
     timeout = float(args.get("timeout_seconds", 180))
     if not math.isfinite(timeout) or not 0 < timeout <= 900:
@@ -130,22 +117,26 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         return {
             "status": "ready" if success else "needs_revision",
             "result_path": result_path,
+            "profiles_path": (output / report["profiles_path"]).relative_to(root).as_posix(),
+            "diagnostics_path": (output / report["diagnostics_path"]).relative_to(root).as_posix(),
             "registered_for_compile": source_task is not None,
             "next_step": (
-                "Use the saved CAM profiles and optimized joint geometry in main.py, "
+                "Load result_path with articraft.sdk.cam.load_cam_result in main.py "
                 "and define cam_targets from the actual CAD features."
                 if success
                 else "Inspect validation.cams in result_path. Revise the CAM profile requirements "
                 "or repeat the shared planar solve if the mechanism must change."
             ),
         }
+    from articraft.sdk._cam_result import summarize_cam_validation
+
     geometries = {
         name: {
             key: data[key] for key in ("cam_body", "center_local_xy", "thickness", "bore_radius")
         }
         for name, data in report["cam_geometries"].items()
     }
-    checks = {name: _cam_summary(data) for name, data in validation["cams"].items()}
+    checks = {name: summarize_cam_validation(data) for name, data in validation["cams"].items()}
     response = {
         "status": "success" if success else "needs_revision",
         "units": report["mechanism"]["units"],
@@ -183,7 +174,7 @@ TOOL = Tool(
     schema(
         "synthesize_cam_mechanism",
         "Prepare disc CAM constraints, then finalize swept profiles from a saved planar solve. "
-        "Returns workspace paths to the fragment or profile report. "
+        "Returns workspace paths to the fragment or to the linked result, profiles, and diagnostics. "
         "Omit operation for the legacy single-CAM workflow. Read docs/sdk/common/44_cam_synthesis.md. "
         "Build solids in main.py.",
         {

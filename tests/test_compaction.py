@@ -5,6 +5,7 @@ import json
 from articraft.agent.compaction import (
     KEEP_RECENT_TOKENS,
     RESERVE_TOKENS,
+    estimate_compacted_request_tokens,
     prepare_compaction,
 )
 
@@ -132,3 +133,33 @@ def test_repeated_compaction_updates_checkpoint_and_paths() -> None:
     assert "<compaction-checkpoint>" not in summary_input
     assert second.modified_files == ["main.py", "previews.py"]
     assert second.inspected_images == ["preview.png"]
+
+
+def test_compaction_shortens_the_latest_oversized_tool_output() -> None:
+    messages = _history(0)[:3]
+    path = "cam_output/abc/result.json"
+    oversized = json.dumps({"result": {"path": path, "text": "x" * 280_000}})
+    messages.extend(
+        [
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"id": "big", "name": "read", "arguments": json.dumps({"path": path})},
+                    {"id": "small", "name": "read", "arguments": "{}"},
+                ],
+            },
+            {"type": "function_call_output", "call_id": "big", "output": oversized},
+            {"type": "function_call_output", "call_id": "small", "output": "small reply"},
+        ]
+    )
+
+    plan = prepare_compaction(messages, 64_000)
+    assert plan is not None
+    compacted = plan.apply(messages, "checkpoint")
+    call, big, small = compacted[-3:]
+    assert call == messages[3] and small == messages[-1]
+    assert big["call_id"] == "big"
+    assert json.loads(big["output"])["result"]["path"] == path
+    assert len(big["output"]) < 3_000 and messages[-2]["output"] == oversized
+    assert estimate_compacted_request_tokens(compacted, []) < 64_000 - RESERVE_TOKENS

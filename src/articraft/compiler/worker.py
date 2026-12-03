@@ -256,7 +256,11 @@ def _compile_workspace(
             ):
                 task_path, output_path = _synthesis_paths(workspace, request)
                 synthesis = load_planar_result(
-                    task_path, output_path / "result.json", cam=kind == "cam", cam_task=cam_task
+                    task_path,
+                    output_path / "result.json",
+                    cam=kind == "cam",
+                    cam_task=cam_task,
+                    workspace=workspace,
                 )
             mixed_cam = kind == "cam" and bool(
                 synthesis and synthesis.get("mechanism", {}).get("transmissions")
@@ -348,6 +352,7 @@ def _compile_workspace(
                             cam=kind == "cam",
                             contact=contact,
                             cam_task=cam_task,
+                            workspace=workspace,
                         )
                     else:
                         from articraft.sdk.trajectory import verify_trajectory

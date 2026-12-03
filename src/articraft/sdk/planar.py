@@ -325,9 +325,19 @@ def planar_motion_states(
 
 
 def load_planar_result(
-    task: Path, result_path: Path, *, cam: bool, cam_task: Path | None = None
+    task: Path,
+    result_path: Path,
+    *,
+    cam: bool,
+    cam_task: Path | None = None,
+    workspace: Path | None = None,
 ) -> dict[str, Any]:
-    result = json.loads(result_path.read_text())
+    if cam:
+        from articraft.sdk._cam_result import load_cam_result
+
+        result = load_cam_result(result_path, workspace=workspace)
+    else:
+        result = json.loads(result_path.read_text())
     if hashlib.sha256(task.read_bytes()).hexdigest() != result["task_digest"]:
         name = "Cam" if cam else "Planar"
         raise ValueError(f"{name} task changed since synthesis")
@@ -348,10 +358,11 @@ def verify_planar_motion(
     cam: bool = False,
     contact: RollerContact | Mapping[str, RollerContact] | None = None,
     cam_task: Path | None = None,
+    workspace: Path | None = None,
 ) -> None:
     """Check the rebuilt planar or cam motion against the original targets."""
     spec = json.loads(task.read_bytes())
-    result = load_planar_result(task, result_path, cam=cam, cam_task=cam_task)
+    result = load_planar_result(task, result_path, cam=cam, cam_task=cam_task, workspace=workspace)
     label = "cam" if cam else "planar"
     accepted = result["status"] == "success"
     if cam and accepted:

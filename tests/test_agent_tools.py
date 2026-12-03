@@ -9,6 +9,7 @@ import os
 import shlex
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from harness import fake_compile_payload
@@ -80,6 +81,20 @@ def test_read_text_with_offset_and_limit(tmp_path) -> None:
     result = run(get("read").run(ctx, {"path": "notes.txt", "offset": 2, "limit": 1}))
 
     assert result == {"path": "notes.txt", "text": "L2: two"}
+
+
+def test_read_caps_a_single_long_line_and_resumes_mid_line(tmp_path: Path) -> None:
+    ctx = context(tmp_path)
+    line = "x" * 12_500
+    ctx.workspace.joinpath("result.json").write_text(line + "\nlast", encoding="utf-8")
+    tool = get("read")
+
+    first = run(tool.run(ctx, {"path": "result.json", "limit": 160}))
+    assert len(first["text"]) == 12_000
+    assert first["truncated"]
+    assert first["next"]["offset"] == 1
+    rest = run(tool.run(ctx, {"path": "result.json", **first["next"]}))
+    assert rest["text"] == f"L1: {line[11_996:]}\nL2: last"
 
 
 def test_workspace_tools_handle_default_relative_run_dir(monkeypatch, tmp_path) -> None:

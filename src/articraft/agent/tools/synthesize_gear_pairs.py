@@ -8,6 +8,7 @@ from articraft.agent.tools._mechanism_files import save_mechanism_json
 
 
 async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    from articraft.sdk._cam_result import load_cam_result
     from articraft.sdk.special_mechanisms.gear_pair import finalize_gear_pairs, prepare_gear_pairs
 
     operation = args["operation"]
@@ -33,7 +34,9 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     result = workspace_path(context.workspace, str(args["planar_result_path"]))
     if not result.is_file():
         raise ValueError("Planar synthesis result JSON does not exist")
-    finalized = finalize_gear_pairs(specification, json.loads(result.read_text()))
+    finalized = finalize_gear_pairs(
+        specification, load_cam_result(result, workspace=context.workspace)
+    )
     response = {
         "status": finalized["status"],
         "result_path": save_mechanism_json(

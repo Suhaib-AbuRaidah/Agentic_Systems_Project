@@ -17,7 +17,12 @@ from pydantic import BaseModel
 import articraft.agent.tools as tools
 from articraft import package_dir
 from articraft.agent import events
-from articraft.agent.compaction import SUMMARY_MAX_OUTPUT_TOKENS, prepare_compaction
+from articraft.agent.compaction import (
+    RESERVE_TOKENS,
+    SUMMARY_MAX_OUTPUT_TOKENS,
+    estimate_compacted_request_tokens,
+    prepare_compaction,
+)
 from articraft.agent.images import PreparedImage, prepare_image
 from articraft.agent.protocols import ContextSummarizer, Model, Workspace
 from articraft.agent.record import Record, append_conversation
@@ -250,6 +255,14 @@ class Agent:
                     plan.record(summary, summary_usage),
                 )
                 self._emit(events.ContextCompacted(plan.tokens_before))
+                estimate = estimate_compacted_request_tokens(self.messages, tool_schemas)
+                reserve = min(RESERVE_TOKENS, context_window_tokens // 8)
+                if estimate > context_window_tokens - reserve:
+                    termination_error = (
+                        f"Compacted request is still too large for the model context window "
+                        f"(estimated {estimate} tokens before the response reserve)"
+                    )
+                    break
             try:
                 print(
                     "[articraft] Sending conversation and tool feedback to LLM",
