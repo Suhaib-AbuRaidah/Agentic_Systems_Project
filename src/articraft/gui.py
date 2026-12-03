@@ -151,6 +151,9 @@ class MainWindow(QMainWindow):
         top.addWidget(self.edit_object)
         self.tokens = self._metric(top, "Tokens")
         self.cost = self._metric(top, "Cost")
+        self.cost.setToolTip(
+            "Running model cost in USD, based on provider-reported charges or published token rates."
+        )
         self.elapsed = self._metric(top, "Elapsed")
         main.addWidget(header)
 
@@ -502,7 +505,7 @@ class MainWindow(QMainWindow):
         self.tokens.setToolTip(
             "\n".join(f"{key}: {value:,}" for key, value in record.token_usage.items())
         )
-        self.cost.setText(f"${record.cost:.6f}".rstrip("0").rstrip("."))
+        self.cost.setText(f"${record.cost:.8f}".rstrip("0").rstrip("."))
         duration = self._duration if not history or run == self._live_path else None
         if duration is None and not history and self._started is not None:
             duration = time.monotonic() - self._started

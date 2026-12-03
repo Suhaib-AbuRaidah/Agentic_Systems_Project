@@ -206,6 +206,12 @@ def test_openai_model_returns_estimated_cost(monkeypatch: pytest.MonkeyPatch) ->
     [
         ("gpt-6-astra", 0.0106),
         ("gpt-6-sol", 0.00212),
+        ("gpt-6-luna", 0.000106),
+        ("gpt-6-luna-2026-09-08", 0.000106),
+        ("gpt-6.1-terra", 0.001055),
+        ("gpt-6.1-sol", 0.00211),
+        ("gpt-6.2-sol", 0.00211),
+        ("gpt-6.2-astra", 0.00844),
         ("gpt-5.6-sol", 0.00424),
         ("gpt-5.6", 0.00424),
         ("gpt-5.6-terra", 0.00216),

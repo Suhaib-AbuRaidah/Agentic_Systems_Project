@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import date
 from typing import Any
 
 from articraft.errors import ModelError
@@ -16,7 +15,6 @@ _COMPACTION_BETA = "compact-2026-01-12"
 _COMPACTION_TRIGGER_TOKENS = 50_000
 _CACHE_WRITE_5M_MULTIPLIER = 1.25
 _CACHE_WRITE_1H_MULTIPLIER = 2.0
-_SONNET_5_STANDARD_PRICING_START = date(2026, 9, 1)
 
 
 @dataclass(frozen=True)
@@ -26,17 +24,24 @@ class _Prices:
     cache_read_multiplier: float = 0.1
 
 
+# https://platform.claude.com/docs/en/about-claude/pricing
 _MODEL_PRICES = {
     "claude-fable-5": _Prices(input_price=10.00, output_price=50.00),
+    "claude-fable-5-1": _Prices(10.00, 50.00, 0.025),
+    "claude-fable-5-2": _Prices(8.00, 40.00, 0.025),
     "claude-mythos-5": _Prices(input_price=10.00, output_price=50.00),
+    "claude-mythos-5-1": _Prices(10.00, 50.00, 0.025),
+    "claude-mythos-5-2": _Prices(8.00, 40.00, 0.025),
     "claude-opus-5": _Prices(input_price=5.00, output_price=25.00),
     "claude-opus-5-5": _Prices(input_price=4.00, output_price=20.00, cache_read_multiplier=0.05),
     "claude-sonnet-5": _Prices(input_price=2.00, output_price=10.00),
+    "claude-sonnet-5-5": _Prices(2.00, 10.00),
+    "claude-haiku-5-5": _Prices(0.10, 0.50),
+    "claude-opus-4-8": _Prices(5.00, 25.00),
+    "claude-opus-4-7": _Prices(5.00, 25.00),
+    "claude-opus-4-6": _Prices(5.00, 25.00),
+    "claude-sonnet-4-6": _Prices(3.00, 15.00),
 }
-_SONNET_5_STANDARD_PRICES = _Prices(
-    input_price=3.00,
-    output_price=15.00,
-)
 KNOWN_MODELS = tuple(_MODEL_PRICES)
 
 
@@ -421,8 +426,8 @@ def _usage_int(usage: Any, name: str) -> int:
         return 0
 
 
-def _response_cost(model: str, usage: dict[str, int], *, today: date | None = None) -> float:
-    prices = _prices_for(model, today=today)
+def _response_cost(model: str, usage: dict[str, int]) -> float:
+    prices = _MODEL_PRICES.get(model)
     if prices is None or not usage:
         return 0.0
 
@@ -431,25 +436,27 @@ def _response_cost(model: str, usage: dict[str, int], *, today: date | None = No
     if not cache_creation_5m_input_tokens and not cache_creation_1h_input_tokens:
         cache_creation_5m_input_tokens = usage.get("cache_creation_input_tokens", 0)
 
+    input_tokens = usage.get("input_tokens", 0)
+    cached_tokens = usage.get("cache_read_input_tokens", 0)
+    prompt_tokens = (
+        input_tokens
+        + cached_tokens
+        + (cache_creation_5m_input_tokens + cache_creation_1h_input_tokens)
+    )
+    if model == "claude-haiku-5-5" and prompt_tokens > 100_000:
+        prices = _Prices(0.50, 2.50)
+
     return round(
         (
-            usage.get("input_tokens", 0) * prices.input_price
+            input_tokens * prices.input_price
             + cache_creation_5m_input_tokens * prices.input_price * _CACHE_WRITE_5M_MULTIPLIER
             + cache_creation_1h_input_tokens * prices.input_price * _CACHE_WRITE_1H_MULTIPLIER
-            + usage.get("cache_read_input_tokens", 0)
-            * prices.input_price
-            * prices.cache_read_multiplier
+            + cached_tokens * prices.input_price * prices.cache_read_multiplier
             + usage.get("output_tokens", 0) * prices.output_price
         )
         / 1_000_000,
         8,
     )
-
-
-def _prices_for(model: str, *, today: date | None = None) -> _Prices | None:
-    if model == "claude-sonnet-5" and (today or date.today()) >= _SONNET_5_STANDARD_PRICING_START:
-        return _SONNET_5_STANDARD_PRICES
-    return _MODEL_PRICES.get(model)
 
 
 def context_window_tokens_for(model: str) -> int | None:

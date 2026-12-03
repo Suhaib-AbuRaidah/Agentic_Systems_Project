@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +26,10 @@ def response(
     calls: list[dict[str, Any]] | None = None,
     finish: str = "stop",
     usage: dict[str, Any] | None = None,
+    created: int = 0,
 ) -> dict[str, Any]:
     return {
+        "created": created,
         "choices": [
             {
                 "message": {
@@ -81,6 +84,7 @@ def test_deepseek_sends_direct_authenticated_request_and_accounts_for_cached_tok
         [
             response(
                 "done",
+                created=int(datetime(2026, 12, 3, 5, tzinfo=UTC).timestamp()),
                 usage={
                     "prompt_tokens": 100,
                     "prompt_cache_hit_tokens": 70,
@@ -123,7 +127,7 @@ def test_deepseek_sends_direct_authenticated_request_and_accounts_for_cached_tok
         "output_tokens": 20,
         "total_tokens": 120,
     }
-    assert result["cost"] == 0.0
+    assert result["cost"] == 0.00001671
     logs = capsys.readouterr().err
     assert "[deepseek] Sending request" in logs
     assert "[deepseek] Response received" in logs
@@ -273,7 +277,22 @@ def test_deepseek_pro_rejects_images_before_network_call():
 
 
 def test_deepseek_summary_disables_thinking_and_does_not_mutate_history():
-    model, requests = model_with_responses([response("checkpoint"), response("done")])
+    model, requests = model_with_responses(
+        [
+            response(
+                "checkpoint",
+                created=int(datetime(2026, 12, 3, 6, tzinfo=UTC).timestamp()),
+                usage={
+                    "prompt_tokens": 100,
+                    "prompt_cache_hit_tokens": 70,
+                    "prompt_cache_miss_tokens": 30,
+                    "completion_tokens": 20,
+                },
+            ),
+            response("done"),
+        ],
+        deepseek_model="deepseek-v4-pro",
+    )
     messages = [{"role": "user", "content": "build"}]
     result = run(model.summarize_context(messages, max_output_tokens=100))
     summary = body(requests[0])
@@ -281,6 +300,7 @@ def test_deepseek_summary_disables_thinking_and_does_not_mutate_history():
     assert summary["max_tokens"] == 100
     assert "tools" not in summary and "reasoning_effort" not in summary
     assert result["text"] == "checkpoint"
+    assert result["cost"] == 0.00012188
     run(model.query(messages))
     assert body(requests[1])["messages"] == messages
     run(model.close())

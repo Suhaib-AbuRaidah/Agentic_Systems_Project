@@ -19,7 +19,7 @@ from articraft.agent.tools import ToolContext, get
 from articraft.agent.workspace.local import LocalWorkspace
 from articraft.sdk import RigidBodyAssembly
 from articraft.sdk._planar_synthesis import PlanarModel, SpecificationError
-from articraft.sdk.cam import apply_cam_motions, build_cam_solid
+from articraft.sdk.cam import apply_cam_motions, build_cam_solid, load_cam_result
 from articraft.sdk.planar import apply_planar_joints
 from articraft.sdk.special_mechanisms.cam import finalize_cam_mechanism, prepare_cam_mechanism
 from articraft.sdk.special_mechanisms.gear_pair import finalize_gear_pairs, prepare_gear_pairs
@@ -29,8 +29,8 @@ from articraft.sdk.special_mechanisms.rack_and_pinion import (
 )
 
 
-def composed_task() -> tuple[dict, dict, dict, dict]:
-    angles = [i * math.tau / 47 for i in range(48)]
+def composed_task(waypoints: int = 48) -> tuple[dict, dict, dict, dict]:
+    angles = [i * math.tau / (waypoints - 1) for i in range(waypoints)]
     planar = {
         "units": "m",
         "bodies": [{"id": "ground", "ground": True, "frames": {}}],
@@ -100,7 +100,7 @@ def composed_task() -> tuple[dict, dict, dict, dict]:
 
 
 def test_shared_special_mechanism_tool_workflow(tmp_path: Path) -> None:
-    planar, cams, gear, rack = composed_task()
+    planar, cams, gear, rack = composed_task(waypoints=73)
     rotor = next(body for body in planar["bodies"] if body["id"] == "rotor_b")
     rotor["frames"]["mount"] = [0, 0, 0]
     planar["bodies"].append({"id": "disc_b", "pose": [0.14, 0, 0], "frames": {"mount": [0, 0, 0]}})
@@ -155,8 +155,25 @@ def test_shared_special_mechanism_tool_workflow(tmp_path: Path) -> None:
     assert cam_report["registered_for_compile"] and "cam_geometries" not in cam_report
     assert (workspace / "main.py").read_bytes() == main
     assert (workspace / solved["result_path"]).read_bytes() == original
-    result = json.loads((workspace / cam_report["result_path"]).read_text())
+    saved = workspace / cam_report["result_path"]
+    manifest = json.loads(saved.read_text())
+    assert not {"motion", "cam_geometry", "cam_geometries"} & manifest.keys()
+    assert (saved.parent / manifest["planar_result_path"]).resolve() == workspace / solved[
+        "result_path"
+    ]
+    result = load_cam_result(saved, workspace=workspace)
+    assert result["motion"] == json.loads(original)["motion"]
+    assert len(result["motion"]["body_poses"]) == 73
+    assert len(result["motion"]["intermediate"]) == 288
     assert result["cam_geometries"].keys() == {"a", "b"}
+    assert (
+        json.loads((workspace / cam_report["profiles_path"]).read_text())
+        == result["cam_geometries"]
+    )
+    assert (
+        json.loads((workspace / cam_report["diagnostics_path"]).read_text())
+        == result["validation"]["cams"]
+    )
     rack_report = json.loads((workspace / results["racks.json"]["result_path"]).read_text())
     assert rack_report["pinions"]["gear_a"]["build_spur_gear"]["tooth_count"] == 35
 
@@ -165,22 +182,17 @@ def test_shared_special_mechanism_tool_workflow(tmp_path: Path) -> None:
         for kind in ("freecad", "chrono")
     ):
         return
-    # The FCStd solver should reconstruct the follower motion from the roller contact.
-    result["motion"]["intermediate"][0]["bodies"]["follower_b"][1] = 999
-    (workspace / cam_report["result_path"]).write_text(json.dumps(result))
     (workspace / "main.py").write_text(
         """
-import json
 from math import tau
-from pathlib import Path
 
 from build123d import Align, Box, Cylinder, Pos
 
 from articraft.sdk import RigidBodyAssembly, TestContext
-from articraft.sdk.cam import build_cam_solid
+from articraft.sdk.cam import build_cam_solid, load_cam_result
 from articraft.sdk.planar import apply_planar_joints, planar_motion_states
 
-result = json.loads(Path("CAM_RESULT_FILE").read_text())
+result = load_cam_result("CAM_RESULT_FILE")
 object_model = RigidBodyAssembly("mixed")
 cam_targets = []
 for name in ("ground", "rotor_b", "rack"):

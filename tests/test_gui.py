@@ -69,7 +69,10 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
         emit = options.pop("on_event")
         received.update(prompt=prompt, **options)
         record = Record(
-            run_id=run_dir.name, status="running", cost=0.014, token_usage={"total_tokens": 408}
+            run_id=run_dir.name,
+            status="running",
+            cost=0.00000142,
+            token_usage={"total_tokens": 408},
         )
         record.save(run_dir / "record.json")
         source = run_dir / "workspace" / "main.py"
@@ -162,7 +165,7 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
     )
     assert window.cancel.isEnabled()
     assert not window.edit_object.isEnabled()
-    assert window.tokens.text() == "408" and window.cost.text() == "$0.014"
+    assert window.tokens.text() == "408" and window.cost.text() == "$0.00000142"
     assert received == {
         "prompt": prompt,
         "provider": "gemini",

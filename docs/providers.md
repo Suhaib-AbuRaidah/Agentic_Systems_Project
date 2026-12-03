@@ -62,11 +62,21 @@ GEMINI_API_KEY=your_key_here uv run articraft \
   --provider gemini --model gemini-3.6-flash "a folding chair"
 ```
 
-Articraft passes an unknown model name to the selected provider. The provider returns an
+Articraft passes a custom model name to the selected provider. The provider returns an
 error if it does not accept the name.
 
-The live interface cannot estimate cost or context use for an unknown model. The run can
-still continue if the provider accepts the model.
+## Live model cost
+
+The desktop **Cost** meter updates after each model response, including context summaries.
+It uses published token rates for supported direct API models, including GPT-6 Luna, and
+the charge returned by OpenRouter. The direct API estimates use the applicable published
+rates for input, output, and cached tokens. A model outside the local pricing tables may
+show zero even when the provider charges for the request.
+
+See [OpenAI pricing](https://developers.openai.com/api/docs/pricing),
+[Claude pricing](https://platform.claude.com/docs/en/about-claude/pricing), and
+[Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing). Gemini estimates
+use the paid Standard tier.
 
 ## Use OpenRouter
 
@@ -121,7 +131,11 @@ See the [model docs](https://api-docs.deepseek.com/quick_start/pricing/).
 
 Tool turns preserve reasoning continuity. Summaries disable thinking and use at most 8192 output tokens.
 Transient failures are retried. Authentication failures and truncated responses stop the request.
-Records include cache-token usage. Dollar costs are unestimated, so zero recorded cost does not mean free usage.
+Cost estimates cover Flash, its legacy aliases, and V4 Pro. They use cache-hit,
+cache-miss, and output usage and apply the ordinary weekday and weekend schedule
+from [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/).
+DeepSeek also discounts Chinese public holidays, which can make the actual charge
+lower than the displayed estimate.
 
 ## Use the Python API
 

@@ -11,6 +11,7 @@ KEEP_RECENT_TOKENS = 20_000
 SUMMARY_MAX_OUTPUT_TOKENS = 8_192
 STATIC_MESSAGE_COUNT = 3
 TOOL_RESULT_MAX_CHARS = 2_000
+RECENT_TOOL_REPLY_MAX_CHARS = 12_000
 ESTIMATED_IMAGE_TOKENS = 1_200
 
 
@@ -56,8 +57,10 @@ def prepare_compaction(
     if tokens_before <= context_window_tokens - RESERVE_TOKENS:
         return None
 
-    cut = _recent_cut(messages)
-    if cut <= STATIC_MESSAGE_COUNT:
+    bounded = [_bound_tool_reply(message) for message in messages]
+    cut = _recent_cut(bounded)
+    shortened = any(before is not after for before, after in zip(messages, bounded, strict=True))
+    if cut <= STATIC_MESSAGE_COUNT and not shortened:
         return None
 
     old_messages = messages[STATIC_MESSAGE_COUNT:cut]
@@ -70,7 +73,7 @@ def prepare_compaction(
     new_messages = [
         message for message in old_messages if not isinstance(message.get("compaction"), dict)
     ]
-    if not new_messages and not previous:
+    if not new_messages and not previous and not shortened:
         return None
 
     modified_files, inspected_images = _tracked_paths(messages)
@@ -82,7 +85,12 @@ def prepare_compaction(
 
     return Compaction(
         tokens_before=tokens_before,
-        recent_messages=messages[cut:],
+        recent_messages=[
+            {key: value for key, value in message.items() if key != "token_usage"}
+            if "token_usage" in message
+            else message
+            for message in bounded[cut:]
+        ],
         summary_messages=[
             {
                 "role": "system",
@@ -93,6 +101,72 @@ def prepare_compaction(
         modified_files=modified_files,
         inspected_images=inspected_images,
     )
+
+
+def estimate_compacted_request_tokens(
+    messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+) -> int:
+    """Estimate a fresh request, allowing extra headroom for JSON and numeric text."""
+    return len(json.dumps(tools)) // 4 + sum(
+        _message_tokens(message) * (2 if message.get("type") == "function_call_output" else 1)
+        for message in messages
+    )
+
+
+def _bound_tool_reply(message: dict[str, Any]) -> dict[str, Any]:
+    if message.get("type") != "function_call_output":
+        return message
+    output = message.get("output")
+    if isinstance(output, str) and len(output) > RECENT_TOOL_REPLY_MAX_CHARS:
+        return {**message, "output": _short_tool_output(output)}
+    if isinstance(output, list):
+        items = [
+            {**item, "text": _short_tool_output(item["text"])}
+            if isinstance(item, dict)
+            and item.get("type") == "input_text"
+            and isinstance(item.get("text"), str)
+            and len(item["text"]) > RECENT_TOOL_REPLY_MAX_CHARS
+            else item
+            for item in output
+        ]
+        if any(before is not after for before, after in zip(output, items, strict=True)):
+            return {**message, "output": items}
+    return message
+
+
+def _short_tool_output(text: str) -> str:
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return _truncate(text)
+    if not isinstance(payload, dict):
+        return _truncate(text)
+    result = payload.get("result", payload)
+    if not isinstance(result, dict):
+        return _truncate(text)
+    summary = {
+        key: _truncate(value) if isinstance(value, str) else value
+        for key, value in result.items()
+        if (key == "path" or key.endswith("_path") or key in {"status", "exit_code", "session_id"})
+        and isinstance(value, (str, int))
+    }
+    preview = next(
+        (
+            result[key]
+            for key in ("error", "text", "compile_signals", "stdout", "stderr")
+            if isinstance(result.get(key), str) and result[key]
+        ),
+        "",
+    )
+    summary.update(
+        truncated=True,
+        note="Tool output shortened during compaction. Inspect specific fields or lines if needed.",
+    )
+    if preview:
+        summary["preview"] = _truncate(preview)
+    if isinstance(payload.get("error"), str):
+        return json.dumps({"error": _truncate(payload["error"]), "truncated": True})
+    return json.dumps({"result": summary})
 
 
 def _context_tokens(messages: list[dict[str, Any]]) -> int:

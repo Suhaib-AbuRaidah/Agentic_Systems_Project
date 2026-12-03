@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date
 from types import SimpleNamespace
 from typing import Any
 
@@ -142,19 +141,16 @@ def add_tool_results(
 
 
 @pytest.mark.parametrize(
-    ("model_name", "pricing_date", "expected_cost"),
+    ("model_name", "expected_cost"),
     [
-        ("claude-sonnet-5", date(2026, 8, 31), 0.00246),
-        ("claude-sonnet-5", date(2026, 9, 1), 0.00369),
-        ("claude-opus-5-5", date(2026, 9, 22), 0.00491),
+        ("claude-sonnet-5", 0.00246),
+        ("claude-sonnet-5-5", 0.00246),
+        ("claude-opus-5-5", 0.00491),
     ],
 )
 def test_anthropic_model_sends_messages_tools_and_returns_text_and_cost(
-    monkeypatch: pytest.MonkeyPatch, model_name: str, pricing_date: date, expected_cost: float
+    model_name: str, expected_cost: float
 ) -> None:
-    monkeypatch.setattr(
-        "articraft.agent.provider.anthropic.date", SimpleNamespace(today=lambda: pricing_date)
-    )
     model, client = anthropic_model(
         [
             text_response(
@@ -647,16 +643,12 @@ def test_anthropic_model_aggregates_native_compaction_iterations() -> None:
     }
 
 
-def test_anthropic_model_returns_sonnet_standard_cost_after_price_change() -> None:
-    usage = {
-        "input_tokens": 1_000,
-        "output_tokens": 20,
-        "cache_creation_input_tokens": 100,
-        "cache_read_input_tokens": 50,
-    }
-
-    assert _response_cost("claude-sonnet-5", usage, today=date(2026, 8, 31)) == 0.00246
-    assert _response_cost("claude-sonnet-5", usage, today=date(2026, 9, 1)) == 0.00369
+def test_anthropic_model_prices_haiku_by_full_prompt_length() -> None:
+    usage = {"input_tokens": 50_000, "cache_read_input_tokens": 50_000, "output_tokens": 1_000}
+    assert _response_cost("claude-haiku-5-5", usage) == 0.006
+    assert (
+        _response_cost("claude-haiku-5-5", {**usage, "cache_read_input_tokens": 60_000}) == 0.0305
+    )
 
 
 @pytest.mark.parametrize("model_name", ["claude-fable-5", "claude-mythos-5"])

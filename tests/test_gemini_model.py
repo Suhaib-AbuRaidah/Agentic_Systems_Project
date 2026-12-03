@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import date
 from types import SimpleNamespace
 from typing import Any
 
@@ -9,7 +10,7 @@ import pytest
 from google.genai import interactions
 from pydantic import TypeAdapter
 
-from articraft.agent.provider.gemini import GeminiModel, context_window_tokens_for
+from articraft.agent.provider.gemini import GeminiModel, _response_cost, context_window_tokens_for
 from articraft.errors import ModelError
 from articraft.settings import DEFAULT_GEMINI_MODEL, Settings, get_settings
 
@@ -113,7 +114,12 @@ def gemini_model(
     return GeminiModel(Settings(**kwargs), client=client), client
 
 
-def test_gemini_model_sends_messages_tools_and_returns_usage() -> None:
+def test_gemini_model_sends_messages_tools_and_returns_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "articraft.agent.provider.gemini.date", SimpleNamespace(today=lambda: date(2026, 12, 3))
+    )
     model, client = gemini_model(
         [
             text_response(
@@ -150,7 +156,7 @@ def test_gemini_model_sends_messages_tools_and_returns_usage() -> None:
 
     assert result["text"] == "result"
     assert result["tool_calls"] == []
-    assert result["cost"] == 0.00174
+    assert result["cost"] == 0.00087
     assert result["token_usage"] == {
         "input_tokens": 1_000,
         "cached_input_tokens": 100,
@@ -420,6 +426,13 @@ def test_gemini_model_charges_flash_lite_thought_tokens() -> None:
     assert result["cost"] == 0.0003355
 
 
+def test_gemini_model_prices_flash_promotion_and_pro_long_context() -> None:
+    usage = {"input_tokens": 1_000, "cached_input_tokens": 100, "output_tokens": 20}
+    assert _response_cost("gemini-3.8-flash", usage, today=date(2026, 12, 31)) == 0.0007575
+    assert _response_cost("gemini-3.8-flash", usage, today=date(2027, 1, 1)) == 0.001515
+    assert _response_cost("gemini-3.1-pro-preview", {**usage, "input_tokens": 201_000}) == 0.804
+
+
 def test_gemini_model_passes_unrecognized_model_to_provider() -> None:
     model, client = gemini_model(
         [text_response("done")],
@@ -439,7 +452,7 @@ def test_gemini_model_exposes_conservative_context_window() -> None:
     assert model.context_window_tokens == 272_000
     assert context_window_tokens_for("gemini-3.6-flash") == 272_000
     assert context_window_tokens_for("gemini-3.5-flash-lite") == 272_000
-    assert context_window_tokens_for("gemini-3.1-pro-preview") is None
+    assert context_window_tokens_for("gemini-3.1-pro-preview") == 272_000
     assert context_window_tokens_for("gemini-3.5-flash") is None
 
 

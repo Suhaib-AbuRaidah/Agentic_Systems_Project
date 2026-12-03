@@ -8,6 +8,7 @@ from articraft.agent.tools._mechanism_files import save_mechanism_json
 
 
 async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    from articraft.sdk._cam_result import load_cam_result
     from articraft.sdk.special_mechanisms.rack_and_pinion import (
         finalize_rack_and_pinion,
         prepare_rack_and_pinion,
@@ -43,7 +44,7 @@ async def run(context: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("Gear-pair finalization JSON does not exist")
         gear_selection = json.loads(gears.read_text())
     finalized = finalize_rack_and_pinion(
-        specification, json.loads(result.read_text()), gear_selection
+        specification, load_cam_result(result, workspace=context.workspace), gear_selection
     )
     response = {
         "status": finalized["status"],

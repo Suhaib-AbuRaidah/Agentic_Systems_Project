@@ -12,6 +12,7 @@ from build123d import Circle, Compound, Edge, Part, Polygon, Pos, extrude
 from shapely.geometry import Point
 from shapely.geometry import Polygon as Profile
 
+from articraft.sdk._cam_result import load_cam_result as load_cam_result
 from articraft.sdk.assembly import PhysicsState, RigidBodyAssembly
 from articraft.sdk.bodies import RigidBody
 from articraft.sdk.frames import BodyFrame

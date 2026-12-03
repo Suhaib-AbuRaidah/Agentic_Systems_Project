@@ -6,6 +6,8 @@ import math
 import sys
 from pathlib import Path
 
+from articraft.agent.workspace._synthesis_report import write_synthesis_report
+
 
 def main(task: Path, output: Path) -> None:
     from articraft.sdk._planar_synthesis import PlanarModel
@@ -72,7 +74,7 @@ def main(task: Path, output: Path) -> None:
     if task.read_bytes() != raw:
         raise ValueError("Planar task changed during synthesis")
     report["task_digest"] = hashlib.sha256(raw).hexdigest()
-    output.write_text(json.dumps(report, allow_nan=False) + "\n")
+    write_synthesis_report(output, report)
     stats = report["optimization"]
     print(
         f"[trajectory] Planar result: {report['status']}, "

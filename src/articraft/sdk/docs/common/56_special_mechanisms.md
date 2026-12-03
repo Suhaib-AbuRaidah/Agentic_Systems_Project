@@ -30,6 +30,6 @@ For a pair of geared shafts with a CAM and a rack sharing one pinion, prepare `c
   topology.json planar.json "$cam_fragment" "$gear_fragment" "$rack_fragment"
 ```
 
-Pass `planar.json` to the planar tool. Pass its `result_path` as `planar_result_path` in all three finalizations. Pass the gear finalizer's `result_path` directly to the rack finalizer. When CAM finalization can match the original planar task, it returns `registered_for_compile: true` and its result is used by `main.py` for the shared geometry and CAM profiles. The full numerical data stay in these JSON files. Inspect selected fields in Python and pass paths between tools.
+Pass `planar.json` to the planar tool. Pass its `result_path` as `planar_result_path` in all three finalizations. Pass the gear finalizer's `result_path` directly to the rack finalizer. When the CAM tool finds the matching planar task, it returns `registered_for_compile: true`. Use `load_cam_result` in `main.py` to load the linked mechanism, motion, and profiles. Keep the full numerical data in workspace JSON files. Inspect selected fields in Python and pass paths between tools.
 
 Select FCStd when starting a synthesized CAM or transmission run that needs independent verification. Mixed CAM and transmission results select FCStd automatically. For a transmission-only run in `auto` mode, `apply_planar_drives(object_model, result)` in `main.py` installs the solved mates and independent drives, which also selects FCStd.
