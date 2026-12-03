@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import warnings
+from unittest.mock import patch
 
 import pytest
 from build123d import Box, Pos
@@ -542,6 +543,18 @@ def test_nested_pose_spellings_share_one_coordinate() -> None:
     with context.pose(hinge=0.3), context.pose({"hinge.rotZ": 0.5}), context.pose(hinge=0.7):
         tip = context.part_world_point("arm", (3.0, 0.0, 0.0))
         assert tip[0] == pytest.approx(3.0 * _math.cos(0.7))
+
+
+def test_pose_sweep_resolves_the_assembly_once() -> None:
+    model = _swing_arm()
+    context = TestContext(model)
+
+    with patch.object(model, "resolve", wraps=model.resolve) as resolve:
+        for angle, sign in ((-0.5, -1), (0.5, 1)):
+            with context.pose(hinge=angle):
+                assert sign * context.part_world_point("arm", (3.0, 0.0, 0.0))[1] > 0
+
+    resolve.assert_called_once_with()
 
 
 def test_pose_rejects_out_of_limit_values_at_entry() -> None:

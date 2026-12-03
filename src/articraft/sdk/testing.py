@@ -437,8 +437,9 @@ class TestContext:
 
         if self.model._solved_poses is not None:
             return
-        resolved = self.model.resolve()
-        joint = resolved.get_joint(name)
+        # Pose queries use this same resolved assembly. Resolving again would
+        # revalidate every solid in the model for each coordinate in a sweep.
+        joint = self._kernel().resolved.get_joint(name)
         if joint.exclude_from_articulation:
             raise ValidationError(
                 f"joint {name!r} closes a loop and cannot be posed; pose "
