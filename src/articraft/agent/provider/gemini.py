@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from articraft.errors import ModelError
@@ -22,11 +23,21 @@ class _ModelSpec:
 
 
 # Prices are USD per million tokens for the Gemini Developer API Standard tier.
+# https://ai.google.dev/gemini-api/docs/pricing
+_FLASH_PRICES = _ModelSpec(_AGENT_CONTEXT_WINDOW_TOKENS, 1.50, 0.15, 7.50)
+_PRO_PREVIEW_PRICES = _ModelSpec(
+    _AGENT_CONTEXT_WINDOW_TOKENS, 2.00, 0.20, 12.00, (4.00, 0.40, 18.00)
+)
 _MODELS = {
-    "gemini-3.6-flash": _ModelSpec(_AGENT_CONTEXT_WINDOW_TOKENS, 1.50, 0.15, 7.50),
+    "gemini-3.8-flash": _FLASH_PRICES,
+    "gemini-3.6-flash": _FLASH_PRICES,
     "gemini-3.5-flash-lite": _ModelSpec(_AGENT_CONTEXT_WINDOW_TOKENS, 0.30, 0.03, 2.50),
+    "gemini-3.1-flash-lite": _ModelSpec(_AGENT_CONTEXT_WINDOW_TOKENS, 0.25, 0.025, 1.50),
+    "gemini-3.1-pro-preview": _PRO_PREVIEW_PRICES,
+    "gemini-3.1-pro-preview-customtools": _PRO_PREVIEW_PRICES,
 }
 KNOWN_MODELS = tuple(sorted(_MODELS))
+_FLASH_STANDARD_PRICING_START = date(2027, 1, 1)
 
 
 class GeminiModel:
@@ -374,7 +385,7 @@ def _value(value: Any, name: str) -> Any:
     return value.get(name) if isinstance(value, dict) else getattr(value, name, None)
 
 
-def _response_cost(model: str, usage: dict[str, int]) -> float:
+def _response_cost(model: str, usage: dict[str, int], *, today: date | None = None) -> float:
     spec = _MODELS.get(model)
     if spec is None or not usage:
         return 0.0
@@ -388,12 +399,18 @@ def _response_cost(model: str, usage: dict[str, int]) -> float:
     cached_tokens = usage.get("cached_input_tokens", 0)
     uncached_tokens = max(0, input_tokens - cached_tokens)
     billed_output_tokens = usage.get("output_tokens", 0) + usage.get("thought_tokens", 0)
+    rate_multiplier = (
+        0.5
+        if spec is _FLASH_PRICES and (today or date.today()) < _FLASH_STANDARD_PRICING_START
+        else 1.0
+    )
     return round(
         (
             uncached_tokens * input_price
             + cached_tokens * cached_input_price
             + billed_output_tokens * output_price
         )
+        * rate_multiplier
         / 1_000_000,
         8,
     )

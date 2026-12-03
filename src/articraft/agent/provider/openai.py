@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import random
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,8 +36,13 @@ class _ModelSpec:
 # Prices are USD per million tokens: input, cached input, output, cache write.
 # https://developers.openai.com/api/docs/pricing
 _MODELS = {
+    "gpt-6.2-astra": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 8.0, 0.4, 40.0, 10.0),
+    "gpt-6.2-sol": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 2.0, 0.1, 10.0, 2.5),
+    "gpt-6.1-sol": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 2.0, 0.1, 10.0, 2.5),
+    "gpt-6.1-terra": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 1.0, 0.05, 5.0, 1.25),
     "gpt-6-astra": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 10.0, 1.0, 50.0, 12.5),
     "gpt-6-sol": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 2.0, 0.2, 10.0, 2.5),
+    "gpt-6-luna": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 0.1, 0.01, 0.5, 0.125),
     "gpt-5.6-sol": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 4.0, 0.4, 20.0, 5.0),
     "gpt-5.6-terra": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 2.0, 0.2, 12.0, 2.5),
     "gpt-5.6-luna": _ModelSpec(_CODEX_CONTEXT_WINDOW_TOKENS, 0.2, 0.02, 1.2, 0.25),
@@ -96,7 +102,7 @@ class OpenAIModel:
             "text": text,
             "tool_calls": tool_calls,
             "token_usage": _response_token_usage(response),
-            "cost": _response_cost(response),
+            "cost": _response_cost(response, self.config.openai_model),
             "response": response,
         }
 
@@ -130,7 +136,7 @@ class OpenAIModel:
         return {
             "text": text,
             "token_usage": _response_token_usage(response),
-            "cost": _response_cost(response),
+            "cost": _response_cost(response, self.config.openai_model),
         }
 
     async def close(self) -> None:
@@ -467,8 +473,8 @@ def _response_has_reasoning(response: dict[str, Any]) -> bool:
     return any(item.get("type") == "reasoning" for item in _response_output(response))
 
 
-def _response_cost(response: dict[str, Any]) -> float:
-    spec = _model_spec(str(response.get("model") or ""))
+def _response_cost(response: dict[str, Any], requested_model: str) -> float:
+    spec = _model_spec(str(response.get("model") or requested_model))
     usage = _response_token_usage(response)
     if not usage or spec is None:
         return 0.0
@@ -511,6 +517,7 @@ def _response_token_usage(response: dict[str, Any]) -> dict[str, int]:
 
 
 def _model_spec(model: str) -> _ModelSpec | None:
+    model = re.sub(r"-\d{4}-\d{2}-\d{2}$", "", model)
     model = _MODEL_ALIASES.get(model, model)
     return _MODELS.get(model)
 

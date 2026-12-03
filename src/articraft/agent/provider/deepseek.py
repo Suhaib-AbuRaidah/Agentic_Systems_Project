@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import sys
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -21,6 +22,15 @@ from articraft.errors import ModelError
 from articraft.settings import Settings, get_settings
 
 _API_URL = "https://api.deepseek.com/chat/completions"
+# Off-peak USD per million tokens: uncached input, cached input, output.
+# https://api-docs.deepseek.com/quick_start/pricing/
+_FLASH_PRICES = (0.15, 0.003, 0.60)
+_MODEL_PRICES = {
+    "deepseek-flash": _FLASH_PRICES,
+    "deepseek-v4-flash": _FLASH_PRICES,
+    "deepseek-v4-flash-vision-exp": _FLASH_PRICES,
+    "deepseek-v4-pro": (0.66, 0.022, 1.98),
+}
 logger = logging.getLogger(__name__)
 
 
@@ -140,7 +150,7 @@ class DeepSeekModel:
                 raise ModelError(
                     f"DeepSeek request failed (HTTP {response.status_code}): {detail or 'request failed'}"
                 )
-            result = _result(payload)
+            result = _result(payload, request["model"])
             print(
                 f"[deepseek] Response received: tools={len(result['tool_calls'])}, "
                 f"tokens={result['token_usage'].get('total_tokens', 0)}; feedback ready for agent",
@@ -220,7 +230,7 @@ def _messages(messages: list[dict[str, Any]], *, include_images: bool) -> list[d
     return converted
 
 
-def _result(payload: dict[str, Any]) -> dict[str, Any]:
+def _result(payload: dict[str, Any], requested_model: str) -> dict[str, Any]:
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         raise ModelError("DeepSeek response did not contain a valid choice")
@@ -255,20 +265,40 @@ def _result(payload: dict[str, Any]) -> dict[str, Any]:
     usage = payload.get("usage") or {}
     prompt = _int(usage.get("prompt_tokens"))
     completion = _int(usage.get("completion_tokens"))
+    details = usage.get("prompt_tokens_details") or {}
+    cached = _int(usage.get("prompt_cache_hit_tokens", details.get("cached_tokens")))
     return {
         "text": message.get("content") or "",
         "tool_calls": calls,
         "provider_content": provider_content,
         "token_usage": {
             "input_tokens": prompt,
-            "cached_input_tokens": _int(usage.get("prompt_cache_hit_tokens")),
+            "cached_input_tokens": cached,
             "output_tokens": completion,
             "total_tokens": _int(usage.get("total_tokens")) or prompt + completion,
         },
-        # DeepSeek does not document a per-request monetary charge in this response.
-        "cost": 0.0,
+        "cost": _response_cost(
+            requested_model,
+            _int(usage.get("prompt_cache_miss_tokens", max(0, prompt - cached))),
+            cached,
+            completion,
+            created=_int(payload.get("created")),
+        ),
         "response": payload,
     }
+
+
+def _response_cost(model: str, uncached: int, cached: int, output: int, *, created: int) -> float:
+    prices = _MODEL_PRICES.get(model)
+    if prices is None or not (uncached or cached or output):
+        return 0.0
+
+    timestamp = datetime.fromtimestamp(created, UTC) if created else datetime.now(UTC)
+    # Apply the ordinary weekly schedule. The provider also discounts Chinese public holidays.
+    peak = timestamp.weekday() < 5 and (1 <= timestamp.hour < 4 or 6 <= timestamp.hour < 10)
+    input_price, cached_price, output_price = prices
+    cost = uncached * input_price + cached * cached_price + output * output_price
+    return round(cost * (2 if peak else 1) / 1_000_000, 8)
 
 
 __all__ = ["DeepSeekModel"]
