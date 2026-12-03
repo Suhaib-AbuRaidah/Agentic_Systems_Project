@@ -147,6 +147,8 @@ class AnthropicModel:
             "messages": _messages(messages),
             "cache_control": {"type": "ephemeral", "ttl": "1h"},
         }
+        if effort := self.config.anthropic_reasoning_effort:
+            request["output_config"] = {"effort": effort}
         system = _system(messages)
         if system:
             request["system"] = system

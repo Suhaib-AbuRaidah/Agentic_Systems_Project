@@ -155,6 +155,7 @@ def test_generate_routes_inputs_and_returns_typed_paths(monkeypatch, tmp_path: P
         "a fan",
         provider="anthropic",
         model="claude-opus-5",
+        effort="medium",
         image=image,
         output_dir=tmp_path / "runs",
         artifact_format="fcstd",
@@ -174,6 +175,7 @@ def test_generate_routes_inputs_and_returns_typed_paths(monkeypatch, tmp_path: P
     assert result.compile_report == {"shapes": 3}
     assert captured["settings"].provider == "anthropic"
     assert captured["settings"].anthropic_model == "claude-opus-5"
+    assert captured["settings"].selected_reasoning_effort == "medium"
     assert captured["settings"].output_dir == tmp_path / "runs"
     assert captured["env_kwargs"] == {
         "output_dir": tmp_path / "runs",

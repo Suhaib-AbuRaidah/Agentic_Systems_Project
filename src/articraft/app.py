@@ -46,7 +46,7 @@ def generate(
     effort: str | None = typer.Option(
         None,
         "--effort",
-        help="Reasoning effort for OpenAI or DeepSeek (none, low, high, max for DeepSeek).",
+        help="Reasoning effort for OpenAI, Anthropic, or DeepSeek (none, low, high, max for DeepSeek).",
     ),
     compile_timeout: float | None = typer.Option(
         None,

@@ -14,9 +14,9 @@ from PySide6.QtGui import QCloseEvent, QDesktopServices, QFont, QKeySequence, QS
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -44,12 +44,24 @@ from articraft.gui_runtime import (
 )
 from articraft.settings import Settings
 
+_APP_TITLE = "MechForge"
 _PROVIDER_LABELS = {
     "openai": "OpenAI",
     "anthropic": "Anthropic",
     "gemini": "Gemini",
     "openrouter": "OpenRouter",
     "deepseek": "DeepSeek",
+}
+_MODEL_PRESETS = {
+    "gpt-6-luna": "openai",
+    "gpt-6.2-sol": "openai",
+    "claude-opus-5-5": "anthropic",
+}
+_EFFORT_LEVELS = ("low", "medium", "high")
+_PROVIDER_EFFORTS = {
+    "openai": _EFFORT_LEVELS,
+    "anthropic": _EFFORT_LEVELS,
+    "deepseek": ("low", "high"),
 }
 
 
@@ -68,11 +80,18 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: Settings, *, output_dir: Path | None = None) -> None:
         super().__init__()
         self.output_dir = (output_dir or settings.output_dir).expanduser().resolve()
-        self.models = {
-            provider: api._resolved_settings(settings, provider=provider).selected_model
+        provider_settings = {
+            provider: api._resolved_settings(settings, provider=provider)
             for provider in get_args(api.Provider)
         }
-        self.setWindowTitle("Articraft")
+        self.models = {
+            provider: config.selected_model for provider, config in provider_settings.items()
+        }
+        self.efforts = {
+            provider: config.selected_reasoning_effort
+            for provider, config in provider_settings.items()
+        }
+        self.setWindowTitle(_APP_TITLE)
         self.setMinimumSize(760, 590)
         self.resize(1180, 810)
         self._worker: GenerationWorker | None = None
@@ -137,7 +156,7 @@ class MainWindow(QMainWindow):
         top.addWidget(toggle, alignment=Qt.AlignmentFlag.AlignTop)
         heading = QVBoxLayout()
         heading.setSpacing(2)
-        heading.addWidget(label("Articraft", "title"))
+        heading.addWidget(label(_APP_TITLE, "title"))
         self.status = label("Ready", "status", wrap=True)
         self.status.setAccessibleName("Generation status")
         heading.addWidget(self.status)
@@ -218,27 +237,36 @@ class MainWindow(QMainWindow):
         self.viewer_notice.hide()
         layout.addWidget(self.viewer_notice)
 
-        options = QHBoxLayout()
+        options = QGridLayout()
+        options.setVerticalSpacing(3)
         self.provider = ComboBox()
         for provider in get_args(api.Provider):
             self.provider.addItem(_PROVIDER_LABELS[provider], provider)
         self.provider.setCurrentIndex(self.provider.findData(settings.provider))
         self.provider.setAccessibleName("Provider")
         self.provider.setToolTip("Select a provider configured through the Articraft settings")
-        options.addWidget(label("Provider", "caption"))
-        options.addWidget(self.provider)
-        self.model = QLineEdit(settings.selected_model)
+        self.model = ComboBox()
+        self.model.setEditable(True)
+        self.model.setInsertPolicy(ComboBox.InsertPolicy.NoInsert)
+        self.model.addItems(list(_MODEL_PRESETS))
+        self.model.setCurrentIndex(self.model.findText(settings.selected_model))
+        self.model.setEditText(settings.selected_model)
         self.model.setAccessibleName("Model")
-        self.model.setPlaceholderText("Provider default")
-        self.model.setToolTip("Enter a model ID supported by the selected provider")
-        self.model.textEdited.connect(
+        self.model.setToolTip("Choose a preset or enter a custom model ID")
+        model_edit = self.model.lineEdit()
+        assert model_edit is not None
+        model_edit.setPlaceholderText("Provider default")
+        model_edit.textEdited.connect(
             lambda text: self.models.__setitem__(self.provider.currentData(), text)
         )
-        self.provider.currentIndexChanged.connect(
-            lambda: self.model.setText(self.models[self.provider.currentData()])
-        )
-        options.addWidget(label("Model", "caption"))
-        options.addWidget(self.model, 1)
+        self.model.activated.connect(self._select_model)
+        self.provider.currentIndexChanged.connect(self._show_provider_model)
+        self.effort = ComboBox()
+        self.effort.setAccessibleName("Reasoning effort")
+        self.effort.setToolTip("Choose the reasoning effort for this generation")
+        self.effort.currentIndexChanged.connect(self._remember_effort)
+        self.model.currentTextChanged.connect(self._show_effort)
+        self._show_effort()
         self.format = ComboBox()
         for value in get_args(ArtifactFormat):
             self.format.addItem(
@@ -249,8 +277,17 @@ class MainWindow(QMainWindow):
         self.format.setToolTip(
             "Auto uses FCStd for advanced mates and USDZ for conventional assemblies"
         )
-        options.addWidget(label("Artifact", "caption"))
-        options.addWidget(self.format)
+        for column, (title, control) in enumerate(
+            (
+                ("Provider", self.provider),
+                ("Model", self.model),
+                ("Effort", self.effort),
+                ("Artifact", self.format),
+            )
+        ):
+            options.addWidget(label(title, "caption"), 0, column)
+            options.addWidget(control, 1, column)
+        options.setColumnStretch(1, 1)
         layout.addLayout(options)
 
         self.prompt = QPlainTextEdit()
@@ -317,6 +354,39 @@ class MainWindow(QMainWindow):
         if enabled:
             self.prompt.setFocus()
 
+    def _select_model(self, index: int) -> None:
+        model = self.model.itemText(index)
+        provider = _MODEL_PRESETS[model]
+        self.models[provider] = model
+        self.provider.setCurrentIndex(self.provider.findData(provider))
+
+    def _show_provider_model(self) -> None:
+        model = self.models[self.provider.currentData()]
+        with QSignalBlocker(self.model):
+            self.model.setCurrentIndex(self.model.findText(model))
+            self.model.setEditText(model)
+        self._show_effort()
+
+    def _show_effort(self) -> None:
+        provider = self.provider.currentData()
+        levels = _PROVIDER_EFFORTS.get(provider, ())
+        effort = self.efforts[provider]
+        if provider == "anthropic" and not effort and self.model.currentText() == "claude-opus-5-5":
+            effort = "medium"
+        with QSignalBlocker(self.effort):
+            self.effort.clear()
+            self.effort.setPlaceholderText(
+                "" if effort in levels else effort.capitalize() or "Default"
+            )
+            for level in levels:
+                self.effort.addItem(level.capitalize(), level)
+            self.effort.setCurrentIndex(self.effort.findData(effort))
+        self.effort.setEnabled(bool(levels) and self._worker is None)
+
+    def _remember_effort(self) -> None:
+        if effort := self.effort.currentData():
+            self.efforts[self.provider.currentData()] = effort
+
     def _generate(self) -> None:
         prompt = self.prompt.toPlainText().strip()
         if self._worker is not None or not prompt:
@@ -325,11 +395,12 @@ class MainWindow(QMainWindow):
         request = GenerationRequest(
             prompt,
             cast(api.Provider, self.provider.currentData()),
-            self.model.text().strip() or None,
+            self.model.currentText().strip() or None,
             cast(ArtifactFormat, self.format.currentData()),
             self.output_dir,
             self._image,
             source_run=source_run,
+            effort=self.effort.currentData(),
         )
         self._last_prompt = prompt
         self.show_current()
@@ -555,6 +626,7 @@ class MainWindow(QMainWindow):
             self.format,
         ):
             widget.setEnabled(not busy)
+        self.effort.setEnabled(not busy and self.effort.count() > 0)
 
     def _open_folder(self) -> None:
         run, _ = self._selection()
@@ -620,7 +692,7 @@ class MainWindow(QMainWindow):
 
 def run_gui(settings: Settings, *, output_dir: Path | None = None) -> int:
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("Articraft")
+    app.setApplicationName(_APP_TITLE)
     app.setStyle("Fusion")
     app.setFont(QFont("Inter"))
     app.setStyleSheet(STYLE)

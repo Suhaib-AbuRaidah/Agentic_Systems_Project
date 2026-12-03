@@ -62,6 +62,7 @@ def generate(
     *,
     provider: Provider | None = None,
     model: str | None = None,
+    effort: str | None = None,
     image: Path | str | None = None,
     output_dir: Path | str | None = None,
     artifact_format: ArtifactFormat | None = None,
@@ -91,6 +92,7 @@ def generate(
             prompt,
             provider=provider,
             model=model,
+            effort=effort,
             image=image,
             output_dir=output_dir,
             artifact_format=artifact_format,
@@ -105,6 +107,7 @@ async def generate_async(
     *,
     provider: Provider | None = None,
     model: str | None = None,
+    effort: str | None = None,
     image: Path | str | None = None,
     output_dir: Path | str | None = None,
     artifact_format: ArtifactFormat | None = None,
@@ -124,6 +127,7 @@ async def generate_async(
         prompt,
         provider=provider,
         model=model,
+        effort=effort,
         image=image,
         output_dir=output_dir,
         artifact_format=artifact_format,
@@ -145,6 +149,7 @@ def _resolve_request(
     model: str | None,
     image: Path | str | None,
     output_dir: Path | str | None,
+    effort: str | None = None,
     artifact_format: ArtifactFormat | None = None,
 ) -> tuple[Settings, Path | None]:
     if not prompt.strip():
@@ -154,6 +159,7 @@ def _resolve_request(
         get_settings(),
         provider=provider,
         model=model,
+        effort=effort,
         output_dir=Path(output_dir) if output_dir is not None else None,
         artifact_format=artifact_format,
     )
@@ -184,18 +190,17 @@ def _resolved_settings(
         )
 
     selected_provider = provider or base.provider
+    effort_key = {
+        "anthropic": "anthropic_reasoning_effort",
+        "deepseek": "deepseek_reasoning_effort",
+    }.get(selected_provider, "openai_reasoning_effort")
     updates: dict[str, Any] = {
         key: value
         for key, value in (
             ("provider", provider),
             ("output_dir", output_dir),
             ("artifact_format", artifact_format),
-            (
-                "deepseek_reasoning_effort"
-                if selected_provider == "deepseek"
-                else "openai_reasoning_effort",
-                effort,
-            ),
+            (effort_key, effort),
             ("compile_timeout_seconds", compile_timeout),
             # The CLI flag only turns the lane on; leaving it off preserves
             # the environment or .env setting.

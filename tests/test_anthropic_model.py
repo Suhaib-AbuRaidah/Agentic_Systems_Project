@@ -221,6 +221,18 @@ def test_anthropic_model_sends_messages_tools_and_returns_text_and_cost(
     ]
 
 
+def test_anthropic_model_sends_configured_reasoning_effort() -> None:
+    model, client = anthropic_model(
+        [text_response("done")],
+        anthropic_model="claude-opus-5-5",
+        anthropic_reasoning_effort="low",
+    )
+
+    run(model.query([{"role": "user", "content": "build"}]))
+
+    assert client.messages.requests[0]["output_config"] == {"effort": "low"}
+
+
 def test_anthropic_model_records_real_sdk_blocks_without_null_fields() -> None:
     model, _client = anthropic_model(
         [SimpleNamespace(content=[anthropic.types.TextBlock(text="done", type="text")])]

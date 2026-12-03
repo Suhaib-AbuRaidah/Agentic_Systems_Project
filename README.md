@@ -48,6 +48,9 @@ uv run --extra gui articraft gui
 ```
 
 Enter a prompt, attach an optional image, and select a provider, model, and artifact format.
+The model dropdown offers GPT-6 Luna, GPT-6.2 Sol, and Claude Opus 5.5 as presets
+and switches to the matching provider when you select one. You can also type a custom
+model ID. Use **Effort** to choose Low, Medium, or High for those presets.
 The app uses the same `.env` settings and run directory as the CLI. Use `--output-dir` to
 open a different run directory. Expand a tool or compiler card to read its feedback and logs.
 Cancellation keeps the window responsive while any active compile finishes.

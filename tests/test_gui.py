@@ -151,8 +151,8 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
     assert not window.edit_object.isEnabled()
     window.edit_object.click()
     assert not window.edit_object.isChecked()
-    assert window.model.text() == "configured"
-    window.model.setText("custom-model")
+    assert window.model.currentText() == "configured"
+    window.model.setEditText("custom-model")
     window.format.setCurrentIndex(window.format.findData("fcstd"))
     window.prompt.setPlainText(prompt)
     window._set_image(reference)
@@ -170,6 +170,7 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
         "prompt": prompt,
         "provider": "gemini",
         "model": "custom-model",
+        "effort": None,
         "artifact_format": "fcstd",
         "output_dir": tmp_path,
         "image": reference,
@@ -200,6 +201,50 @@ def test_desktop_uses_generation_events_and_replays_saved_artifacts(
     assert args[-1] == str(artifact) and Path(args[-2]).name == "view.py"
     _, args = viewer_command(run_dir, artifact.with_suffix(".usdz"))
     assert args == ["-u", "-m", "articraft.app", "view", str(run_dir)]
+
+
+@pytest.mark.parametrize(
+    ("model", "provider", "effort"),
+    [
+        ("gpt-6-luna", "openai", "low"),
+        ("gpt-6.2-sol", "openai", "medium"),
+        ("claude-opus-5-5", "anthropic", "high"),
+    ],
+)
+def test_desktop_model_preset_selects_provider_and_sends_effort(
+    window: MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    provider: str,
+    effort: str,
+) -> None:
+    received: dict[str, Any] = {}
+
+    async def generate(prompt: str, **options: Any) -> api.GenerationResult:
+        received.update(options)
+        return api.GenerationResult("success", tmp_path / "example", None)
+
+    monkeypatch.setattr(api, "generate_async", generate)
+    assert not window.effort.isEnabled()
+    preset = window.model.findText(model)
+    assert preset >= 0
+    window.model.setCurrentIndex(preset)
+    window.model.activated.emit(preset)
+    assert window.provider.currentData() == provider
+    assert window.effort.isEnabled()
+    assert [window.effort.itemData(i) for i in range(window.effort.count())] == [
+        "low",
+        "medium",
+        "high",
+    ]
+    window.effort.setCurrentIndex(window.effort.findData(effort))
+    window.prompt.setPlainText("Build a hinge")
+    window.generate.click()
+    _wait(lambda: window._worker is None)
+    assert received["provider"] == provider
+    assert received["model"] == model
+    assert received["effort"] == effort
 
 
 @pytest.mark.parametrize("edit_mode", [False, True], ids=["new-object", "revision"])

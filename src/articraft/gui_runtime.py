@@ -29,6 +29,7 @@ class GenerationRequest:
     output_dir: Path
     image: Path | None
     source_run: Path | None = None
+    effort: str | None = None
 
 
 class GenerationWorker(QThread):
@@ -74,6 +75,7 @@ class GenerationWorker(QThread):
                 request.prompt,
                 provider=request.provider,
                 model=request.model,
+                effort=request.effort,
                 artifact_format=request.artifact_format,
                 output_dir=request.output_dir,
                 image=request.image,

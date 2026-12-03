@@ -46,6 +46,8 @@ QLineEdit, QPlainTextEdit, QComboBox {
     padding: 6px 9px; selection-background-color: #345f9d;
 }
 QComboBox { padding-right: 21px; }
+QComboBox:editable { padding-right: 6px; }
+QComboBox QLineEdit { background: transparent; border: 0; padding: 0; }
 QComboBox::drop-down { width: 20px; border: 0; }
 QComboBox QAbstractItemView {
     background: #394658; color: #f5f8fc; border: 1px solid #6d7e94;

@@ -65,6 +65,10 @@ class Settings(BaseSettings):
         default=DEFAULT_ANTHROPIC_MODEL,
         validation_alias="ARTICRAFT_ANTHROPIC_MODEL",
     )
+    anthropic_reasoning_effort: str | None = Field(
+        default=None,
+        validation_alias="ARTICRAFT_ANTHROPIC_REASONING_EFFORT",
+    )
     anthropic_api_key: str | None = Field(
         default=None,
         validation_alias="ANTHROPIC_API_KEY",
@@ -194,6 +198,8 @@ class Settings(BaseSettings):
     def selected_reasoning_effort(self) -> str:
         if self.provider == "deepseek":
             return self.deepseek_reasoning_effort
+        if self.provider == "anthropic":
+            return self.anthropic_reasoning_effort or ""
         if self.provider == "openai":
             return self.openai_reasoning_effort
         return ""
