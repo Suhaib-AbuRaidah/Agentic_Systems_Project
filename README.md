@@ -185,14 +185,15 @@ Read the [provider guide](docs/providers.md) for API keys, models, and provider 
 
 ## Develop Articraft
 
-Run the recorded generation test and the static checks before you send a change:
+Run the tests that need no API credentials and the static checks before you send a change:
 
 ```shell
-uv run pytest -q  # includes live model calls; needs OPENAI_API_KEY in .env
+uv run pytest -q -m "not live and not volume"
 uv run ruff check .
 ```
 
-The recorded test does not call a paid model API. See the [test guide](tests/README.md)
+Run `uv run pytest -q` for the full suite, including live model API tests. These require
+`OPENAI_API_KEY` in the environment or `.env`. See the [test guide](tests/README.md)
 for the other test lanes.
 
 ## Read the documentation
