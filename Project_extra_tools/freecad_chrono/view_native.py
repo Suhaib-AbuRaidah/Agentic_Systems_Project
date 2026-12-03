@@ -26,33 +26,41 @@ def extract(source: Path, assets: Path) -> None:
         bounds = app.BoundBox()
         meshes = {}
         for index, body in enumerate(objects.Group):
-            filename = f"body-{index}.obj"
-            offset = 1
-            with (assets / filename).open("w", encoding="utf-8") as obj:
-                for feature in body.Group:
-                    kind = getattr(feature, "GeometryKind", None)
-                    if kind == "BREP":
-                        shape = feature.Shape
-                        if shape.isNull():
-                            raise ValueError(
-                                f"FCStd body {body.ArticraftName!r} has an empty shape for "
-                                f"{feature.Label!r}. Regenerate the FCStd from its source assembly."
-                            )
-                        vertices, faces = shape.tessellate(0.5)
-                    elif kind == "Mesh":
-                        vertices, faces = feature.Mesh.Topology
-                    else:
-                        continue
+            parts = []
+            for feature in body.Group:
+                kind = getattr(feature, "GeometryKind", None)
+                if kind == "BREP":
+                    shape = feature.Shape
+                    if shape.isNull():
+                        raise ValueError(
+                            f"FCStd body {body.ArticraftName!r} has an empty shape for "
+                            f"{feature.Label!r}. Regenerate the FCStd from its source assembly."
+                        )
+                    vertices, faces = shape.tessellate(0.5)
+                elif kind == "Mesh":
+                    vertices, faces = feature.Mesh.Topology
+                else:
+                    continue
+                if not faces:
+                    continue
+                filename = f"body-{index}-{len(parts)}.obj"
+                with (assets / filename).open("w", encoding="utf-8") as obj:
                     for vertex in vertices:
                         bounds.add(body.Placement.multVec(vertex))
                         x, y, z = (value / 1000 for value in vertex)
                         obj.write(f"v {x:.12g} {y:.12g} {z:.12g}\n")
                     for a, b, c in faces:
-                        obj.write(f"f {offset + a} {offset + b} {offset + c}\n")
-                    offset += len(vertices)
-            if offset == 1:
+                        obj.write(f"f {a + 1} {b + 1} {c + 1}\n")
+                parts.append(
+                    {
+                        "file": filename,
+                        "color": list(getattr(feature, "ArticraftDisplayColor", [])) or None,
+                        "texture_asset": getattr(feature, "ArticraftTextureAsset", ""),
+                    }
+                )
+            if not parts:
                 raise ValueError(f"No renderable geometry in body {body.ArticraftName!r}")
-            meshes[body.ArticraftName] = filename
+            meshes[body.ArticraftName] = parts
         (assets / "scene.json").write_text(
             json.dumps(
                 {
@@ -85,21 +93,29 @@ def _build_system(assets: Path, *, show_paths: bool = False) -> tuple[Any, dict[
             (0.79, 0.39, 0.30),
         ]
     )
-    for name, filename in scene["meshes"].items():
-        mesh = ch.ChTriangleMeshConnected()
-        if not mesh.LoadWavefrontMesh(str(assets / filename), False, False):
-            raise ValueError(f"Could not load the visual mesh of {name!r}")
-        visual_meshes[name] = mesh
-        shape = ch.ChVisualShapeTriangleMesh()
-        shape.SetMesh(mesh, False)
-        shape.SetBackfaceCull(False)
-        color = next(colors)
-        material = ch.ChVisualMaterial()
-        material.SetDiffuseColor(ch.ChColor(*color))
-        material.SetAmbientColor(ch.ChColor(*color))
-        material.SetSpecularColor(ch.ChColor(0.10, 0.10, 0.10))
-        shape.AddMaterial(material)
-        engine.bodies[name].AddVisualShape(shape)
+    for name, parts in scene["meshes"].items():
+        fallback = (*next(colors), 1.0)
+        visual_meshes[name] = []
+        for part in parts:
+            texture = part.get("texture")
+            mesh = ch.ChTriangleMeshConnected()
+            if not mesh.LoadWavefrontMesh(str(assets / part["file"]), False, bool(texture)):
+                raise ValueError(f"Could not load the visual mesh of {name!r}")
+            visual_meshes[name].append(mesh)
+            shape = ch.ChVisualShapeTriangleMesh()
+            shape.SetMesh(mesh, False)
+            shape.SetBackfaceCull(False)
+            red, green, blue, alpha = part["color"] or fallback
+            material = ch.ChVisualMaterial()
+            color = ch.ChColor(red, green, blue)
+            material.SetDiffuseColor(color)
+            material.SetAmbientColor(color)
+            material.SetOpacity(alpha)
+            material.SetSpecularColor(ch.ChColor(0.10, 0.10, 0.10))
+            if texture:
+                material.SetKdTexture(texture)
+            shape.AddMaterial(material)
+            engine.bodies[name].AddVisualShape(shape)
     if show_paths:
         for _, line, cam, *_ in engine.paths:
             shape = ch.ChVisualShapeLine()
@@ -111,11 +127,19 @@ def _build_system(assets: Path, *, show_paths: bool = False) -> tuple[Any, dict[
 
 
 class _Silhouette:
-    def __init__(self, mesh: Any) -> None:
-        vertices = np.array([(v.x, v.y, v.z) for v in mesh.GetCoordsVertices()]).reshape(-1, 3)
-        faces = np.array(
-            [(f.x, f.y, f.z) for f in mesh.GetIndicesVertexes()], dtype=np.intp
-        ).reshape(-1, 3)
+    def __init__(self, meshes: list[Any]) -> None:
+        points = []
+        indices = []
+        offset = 0
+        for mesh in meshes:
+            vertices = [(v.x, v.y, v.z) for v in mesh.GetCoordsVertices()]
+            points.extend(vertices)
+            indices.extend(
+                (f.x + offset, f.y + offset, f.z + offset) for f in mesh.GetIndicesVertexes()
+            )
+            offset += len(vertices)
+        vertices = np.asarray(points).reshape(-1, 3)
+        faces = np.asarray(indices, dtype=np.intp).reshape(-1, 3)
         # Weld coincident edges even when the display mesh has duplicate vertices at seams.
         self.vertices, vertex_ids = np.unique(vertices, axis=0, return_inverse=True)
         faces = vertex_ids.reshape(-1)[faces]

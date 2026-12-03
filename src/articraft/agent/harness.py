@@ -708,6 +708,7 @@ def _result_path(run_dir: Path, compile_result: Mapping[str, Any] | None) -> str
         (
             compile_result.get("artifact")
             or compile_result.get("fcstd")
+            or compile_result.get("urdf")
             or compile_result.get("usdz")
         )
         if compile_result

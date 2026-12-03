@@ -80,6 +80,7 @@
   <script type="module">
     import * as THREE from "three";
     import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
     import { USDLoader } from "three/addons/loaders/USDLoader.js";
     import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
@@ -108,7 +109,52 @@
 
     function renderVersions(){document.querySelector("#versions").innerHTML=state.data.versions.map(version=>`<button class="version ${version===state.version?"active":""}" data-id="${esc(version.id)}" ${version===state.version?'aria-current="true"':""}>${esc(version.filename)}</button>`).join("");document.querySelectorAll("[data-id]").forEach(button=>button.addEventListener("click",()=>load(state.data.versions.find(version=>version.id===button.dataset.id))));}
 
-    async function load(version){const loadId=++serial;cancelPose();state.version=version;state.simulation=version.trajectory??null;state.playingSimulation=false;state.previewMotion=false;state.playingTrajectory=false;state.endEffectorTrajectory=null;state.trajectoryGroup=null;state.tcpMarker=null;state.palette=contrastingPalette(version.model.parts.length);state.selected=null;renderVersions();status(`Loading ${version.filename}`);if(state.root){scene.remove(state.root);dispose(state.root);state.root=null;}state.parts.clear();state.joints.clear();syncOptions();try{const usd=await new USDLoader().loadAsync(`/models/${encodeURIComponent(version.id)}.usdz`);if(loadId!==serial){dispose(usd);return;}state.root=robot(usd,version.model);scene.add(state.root);await loadEndEffectorTrajectory(version,loadId);if(loadId!==serial)return;renderParts();renderTree();paint();fit();syncOptions();status("");if(state.data.play_trajectory&&canPlayTrajectory())setPlayingTrajectory(true);}catch(error){console.error(error);status(`Could not load ${version.filename}`);}}
+    async function load(version){const loadId=++serial;cancelPose();state.version=version;state.simulation=version.trajectory??null;state.playingSimulation=false;state.previewMotion=false;state.playingTrajectory=false;state.endEffectorTrajectory=null;state.trajectoryGroup=null;state.tcpMarker=null;state.palette=contrastingPalette(version.model.parts.length);state.selected=null;renderVersions();status(`Loading ${version.filename}`);if(state.root){scene.remove(state.root);dispose(state.root);state.root=null;}state.parts.clear();state.joints.clear();syncOptions();try{const sceneAsset=version.format==="urdf"?await loadURDF(version.model):await new USDLoader().loadAsync(`/models/${encodeURIComponent(version.id)}.usdz`);if(loadId!==serial){dispose(sceneAsset);return;}state.root=robot(sceneAsset,version.model);scene.add(state.root);await loadEndEffectorTrajectory(version,loadId);if(loadId!==serial)return;renderParts();renderTree();paint();fit();syncOptions();status("");if(state.data.play_trajectory&&canPlayTrajectory())setPlayingTrajectory(true);}catch(error){console.error(error);status(`Could not load ${version.filename}`);}}
+
+    async function loadURDF(model) {
+      const root = new THREE.Group();
+      const scope = new THREE.Group();
+      scope.name = "rigid_bodies";
+      root.add(scope);
+      const loader = new OBJLoader();
+      const textureLoader = new THREE.TextureLoader();
+      const textures = new Map();
+
+      function loadMap(url) {
+        if (!url) return null;
+        if (!textures.has(url)) {
+          textures.set(url, textureLoader.loadAsync(url).then(texture => {
+            texture.colorSpace = THREE.SRGBColorSpace;
+            return texture;
+          }).catch(error => {
+            console.warn("Could not load URDF texture", url, error);
+            return null;
+          }));
+        }
+        return textures.get(url);
+      }
+
+      const nodes = await Promise.all(model.parts.map(async part => {
+        const body = new THREE.Group();
+        body.name = part.usd_name;
+        const visuals = await Promise.all(part.shapes.map(async shape => {
+          const [object, map] = await Promise.all([loader.loadAsync(shape.mesh_url), loadMap(shape.texture_url)]);
+          applyMatrix(object, jointFrame(shape.origin));
+          object.scale.set(...shape.scale);
+          object.traverse(child => {
+            if (!child.isMesh) return;
+            materials(child).forEach(material => material.dispose());
+            child.material = new THREE.MeshStandardMaterial({map});
+            child.name = shape.usd_name;
+          });
+          return object;
+        }));
+        if (visuals.length) body.add(...visuals);
+        return body;
+      }));
+      scope.add(...nodes);
+      return root;
+    }
 
     async function loadEndEffectorTrajectory(version,loadId){
       if(!version.end_effector_trajectory_url)return;
@@ -169,13 +215,46 @@
 
     const kg=value=>value>=1?`${value.toFixed(2)} kg`:`${(value*1000).toFixed(0)} g`;
     function massLabel(part){const m=part.mass;if(!m)return "";const made=m.materials?.length?m.materials.join("+")+", ":"";return `${made}com (${m.center_of_mass.map(v=>v.toFixed(3)).join(", ")})`;}
-    function renderParts(){const panel=document.querySelector(".parts");panel.hidden=!state.partColors;const parts=state.version.model.parts;const massed=parts.filter(part=>part.mass);document.querySelector("#parts").innerHTML=parts.map((part,index)=>`<button class="part ${state.selected===part.name?"active":""}" data-part="${esc(part.name)}" title="${esc(massLabel(part))}"><span class="dot" style="background:#${state.palette[index].getHexString()}"></span><span class="part-name">${esc(part.name)}</span>${part.mass?`<span class="mass">${kg(part.mass.kilograms)}</span>`:""}</button>`).join("")+(massed.length?`<div class="mass-total"><span>total</span><span>${kg(massed.reduce((sum,part)=>sum+part.mass.kilograms,0))}</span></div>`:"");document.querySelectorAll("[data-part]").forEach(button=>button.addEventListener("click",()=>{state.selected=state.selected===button.dataset.part?null:button.dataset.part;renderParts();paint();}));}
+    function renderParts(){const panel=document.querySelector(".parts");panel.hidden=!state.partColors;const parts=state.version.model.parts;const massed=parts.filter(part=>part.mass);document.querySelector("#parts").innerHTML=parts.map((part,index)=>urdfHelper(part.name)?"":`<button class="part ${state.selected===part.name?"active":""}" data-part="${esc(part.name)}" title="${esc(massLabel(part))}"><span class="dot" style="background:#${state.palette[index].getHexString()}"></span><span class="part-name">${esc(part.name)}</span>${part.mass?`<span class="mass">${kg(part.mass.kilograms)}</span>`:""}</button>`).join("")+(massed.length?`<div class="mass-total"><span>total</span><span>${kg(massed.reduce((sum,part)=>sum+part.mass.kilograms,0))}</span></div>`:"");document.querySelectorAll("[data-part]").forEach(button=>button.addEventListener("click",()=>{state.selected=state.selected===button.dataset.part?null:button.dataset.part;renderParts();paint();}));}
 
     function paint(){state.version.model.parts.forEach((part,index)=>{const entry=state.parts.get(part.name),color=state.palette[index],visible=!state.selected||state.selected===part.name;entry.meshes.forEach(mesh=>materials(mesh).forEach((material,i)=>{const original=mesh.userData.original[i];if(material.color&&original.color)material.color.copy(state.partColors?color:original.color);material.opacity=state.partColors&&!visible?.12:original.opacity;material.transparent=state.partColors&&!visible||original.transparent;material.depthWrite=state.partColors&&!visible?false:original.depthWrite;material.needsUpdate=true;}));});}
 
-    function renderTree(){const model=state.version.model,byParent=new Map(),children=new Set();model.articulations.forEach(joint=>{if(joint.closes_loop||joint.parent==="WORLD"||joint.child==="WORLD")return;if(!byParent.has(joint.parent))byParent.set(joint.parent,[]);byParent.get(joint.parent).push(joint);children.add(joint.child);});const branch=(name,seen=new Set())=>{if(seen.has(name))return"";const next=new Set(seen).add(name);return`<div class="link"><div class="link-name">${esc(name)}</div><div class="children">${(byParent.get(name)??[]).map(joint=>jointCard(joint)+branch(joint.child,next)).join("")}</div></div>`;};document.querySelector("#tree").innerHTML=model.parts.filter(part=>!children.has(part.name)).map(part=>branch(part.name)).join("");document.querySelectorAll("input[data-joint]").forEach(input=>{const joint=state.joints.get(input.dataset.joint);joint.input=input;joint.current=input.parentElement.querySelector(".current");input.disabled=state.previewMotion||state.playingSimulation||state.playingTrajectory;input.addEventListener("input",()=>{move(input.dataset.joint,Number(input.value));});});}
+    function urdfHelper(name) {
+      return state.version.format === "urdf" && name.startsWith("__articraft_urdf_");
+    }
 
-    function jointCard(joint){const entry=state.joints.get(joint.name),value=entry?.value??0,movable=state.version.model.can_pose&&joint.type!=="fixed"&&!joint.closes_loop&&joint.previewable,limits=joint.motion_limits;let min=0,max=0;if(joint.type==="continuous")[min,max]=[-Math.PI,Math.PI];else if(movable)[min,max]=[limits?.lower??0,limits?.upper??0];return`<div class="joint"><div class="joint-top"><span class="joint-name">${esc(joint.name)}</span><span class="type ${movable?"":"fixed"}">${esc(joint.closes_loop?joint.type+" (loop)":joint.type)}</span></div>${movable?`<input type="range" aria-label="${esc(joint.name)}" data-joint="${esc(joint.name)}" min="${min}" max="${max}" step="any" value="${value}"><div class="values"><span>${format(joint,min)}</span><span class="current">${format(joint,value)}</span><span>${format(joint,max)}</span></div>`:""}</div>`;}
+    function renderTree() {
+      const model = state.version.model, byParent = new Map(), children = new Set();
+      for (const joint of model.articulations) {
+        if (joint.closes_loop || joint.parent === "WORLD" || joint.child === "WORLD") continue;
+        if (!byParent.has(joint.parent)) byParent.set(joint.parent, []);
+        byParent.get(joint.parent).push(joint);
+        children.add(joint.child);
+      }
+
+      function branch(name, seen = new Set()) {
+        if (seen.has(name)) return "";
+        const next = new Set(seen).add(name);
+        const content = (byParent.get(name) ?? []).map(joint => {
+          const card = urdfHelper(joint.name) ? "" : jointCard(joint);
+          return card + branch(joint.child, next);
+        }).join("");
+        if (urdfHelper(name)) return content;
+        return `<div class="link"><div class="link-name">${esc(name)}</div><div class="children">${content}</div></div>`;
+      }
+
+      document.querySelector("#tree").innerHTML =
+        model.parts.filter(part => !children.has(part.name)).map(part => branch(part.name)).join("");
+      document.querySelectorAll("input[data-joint]").forEach(input => {
+        const joint = state.joints.get(input.dataset.joint);
+        joint.input = input;
+        joint.current = input.parentElement.querySelector(".current");
+        input.disabled = state.previewMotion || state.playingSimulation || state.playingTrajectory;
+        input.addEventListener("input", () => move(input.dataset.joint, Number(input.value)));
+      });
+    }
+
+    function jointCard(joint){const entry=state.joints.get(joint.name),value=entry?.value??0,movable=state.version.model.can_pose&&joint.type!=="fixed"&&!joint.closes_loop&&joint.previewable,limits=joint.motion_limits;let min=0,max=0;if(joint.type==="continuous")[min,max]=[-Math.PI,Math.PI];else if(movable&&state.version.format==="urdf"&&joint.type==="prismatic"&&!limits)[min,max]=[-.12,.12];else if(movable)[min,max]=[limits?.lower??0,limits?.upper??0];return`<div class="joint"><div class="joint-top"><span class="joint-name">${esc(joint.name)}</span><span class="type ${movable?"":"fixed"}">${esc(joint.closes_loop?joint.type+" (loop)":joint.type)}</span></div>${movable?`<input type="range" aria-label="${esc(joint.name)}" data-joint="${esc(joint.name)}" min="${min}" max="${max}" step="any" value="${value}"><div class="values"><span>${format(joint,min)}</span><span class="current">${format(joint,value)}</span><span>${format(joint,max)}</span></div>`:""}</div>`;}
     // A closed loop cannot be posed by walking the tree: driving one joint
     // decides the others, and only the solver knows what they become. The
     // server runs the SDK's own solver so this page cannot drift from it.
@@ -284,7 +363,7 @@
     function setPreviewMotion(enabled){if(enabled&&!state.version?.model.can_pose)return;state.previewMotion=enabled;if(enabled){setPlayingSimulationOff();state.playingTrajectory=false;}state.previewStartedAt=performance.now();if(!enabled){cancelPose();if(state.version?.model.solver!=="server")poseTree();}renderTree();syncOptions();}
     function reset(){cancelPose();state.previewMotion=false;state.playingSimulation=false;state.playingTrajectory=false;state.joints.forEach(joint=>{joint.value=0;});poseTree();renderTree();syncOptions();}
     function fit(){if(!state.root)return;const box=new THREE.Box3().setFromObject(state.root),center=box.getCenter(new THREE.Vector3()),span=Math.max(box.getSize(new THREE.Vector3()).length(),.1);camera.near=span/1000;camera.far=span*100;camera.position.copy(center).add(new THREE.Vector3(span*.95,-span*1.15,span*.8));camera.updateProjectionMatrix();controls.target.copy(center);controls.update();grid.position.z=state.simulation?0:box.min.z-span*.01;grid.scale.setScalar(Math.max(span/5,.02));}
-    function dispose(root){root.traverse(object=>{if(object.geometry)object.geometry.dispose();if(object.material)materials(object).forEach(material=>material.dispose());});}
+    function dispose(root){root.traverse(object=>{if(object.geometry)object.geometry.dispose();if(object.material)materials(object).forEach(material=>{material.map?.dispose();material.dispose();});});}
     function status(text){document.querySelector("#status").textContent=text;}
 
     document.querySelector("#pose-reset").addEventListener("click",reset);document.querySelector("#camera-reset").addEventListener("click",fit);document.querySelector("#part-colors").addEventListener("click",()=>setPartColors(!state.partColors));document.querySelector("#preview-motion").addEventListener("click",()=>setPreviewMotion(!state.previewMotion));document.querySelector("#play-simulation").addEventListener("click",()=>setPlayingSimulation(!state.playingSimulation));document.querySelector("#show-trajectory").addEventListener("click",()=>setShowTrajectory(!state.showTrajectory));document.querySelector("#play-trajectory").addEventListener("click",()=>setPlayingTrajectory(!state.playingTrajectory));syncOptions();

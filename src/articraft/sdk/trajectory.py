@@ -63,6 +63,61 @@ def _origin(element: ET.Element, matrix: np.ndarray) -> None:
     )
 
 
+def _urdf_fixed(root: ET.Element, name: str, parent: str, child: str, origin: np.ndarray) -> None:
+    element = ET.SubElement(root, "joint", name=name, type="fixed")
+    ET.SubElement(element, "parent", link=parent)
+    ET.SubElement(element, "child", link=child)
+    _origin(element, origin)
+
+
+def _urdf_joint(
+    root: ET.Element,
+    joint: Joint,
+    parent: str,
+    child: str,
+    virtual: str,
+    *,
+    forward: bool,
+    origin: np.ndarray,
+    zero: float = 0.0,
+    mount: str | None = None,
+    unbounded_limits: bool = False,
+) -> None:
+    """Place the motion frame and preserve the authored child-side offset."""
+    ET.SubElement(root, "link", name=virtual)
+    kind = "fixed"
+    dof = joint.dofs[0] if joint.dofs else None
+    if dof is not None:
+        axis = JointAxis(dof.axis)
+        kind = (
+            "prismatic"
+            if not axis.is_rotational
+            else ("revolute" if dof.limits is not None else "continuous")
+        )
+    element = ET.SubElement(root, "joint", name=joint.name, type=kind)
+    ET.SubElement(element, "parent", link=parent)
+    ET.SubElement(element, "child", link=virtual)
+    _origin(element, origin)
+    if dof is not None:
+        axis = JointAxis(dof.axis)
+        direction = np.eye(3)[axis.component] * (1 if forward else -1)
+        ET.SubElement(element, "axis", xyz=" ".join(map(str, direction)))
+        if dof.limits is not None or (kind == "prismatic" and unbounded_limits):
+            lower, upper = dof.limits or (-np.inf, np.inf)
+            ET.SubElement(
+                element,
+                "limit",
+                lower=str(lower - zero),
+                upper=str(upper - zero),
+                effort="1",
+                velocity="1",
+            )
+    child_frame = joint.frame1 if forward else joint.frame0
+    _urdf_fixed(
+        root, mount or f"{virtual}_mount", virtual, child, np.linalg.inv(_frame_matrix(child_frame))
+    )
+
+
 def _read_tcp(spec: dict[str, Any], urdf_path: Path) -> dict[str, Any]:
     """Read the declared working frame from the URDF, never duplicate its pose in JSON."""
     metadata = spec.get("tcp", {})
@@ -137,39 +192,18 @@ def export_kinematic_urdf(
         parent = cast(RigidBody, joint.body0 if forward else joint.body1)
         child = cast(RigidBody, joint.body1 if forward else joint.body0)
         frame0 = joint.frame0 if forward else joint.frame1
-        frame1 = joint.frame1 if forward else joint.frame0
         virtual = f"__trajectory_frame_{joint.name}"
-        ET.SubElement(root, "link", name=virtual)
         ET.SubElement(root, "link", name=child.name)
-        kind = "fixed"
-        if joint.dofs:
-            dof = joint.dofs[0]
-            axis = JointAxis(dof.axis)
-            kind = "revolute" if axis.is_rotational else "prismatic"
-            if axis.is_rotational and dof.limits is None:
-                kind = "continuous"
-        element = ET.SubElement(root, "joint", name=joint.name, type=kind)
-        ET.SubElement(element, "parent", link=parent.name)
-        ET.SubElement(element, "child", link=virtual)
-        _origin(element, _frame_matrix(frame0))
-        if joint.dofs:
-            dof = joint.dofs[0]
-            axis = JointAxis(dof.axis)
-            direction = np.eye(3)[axis.component] * (1 if forward else -1)
-            ET.SubElement(element, "axis", xyz=" ".join(map(str, direction)))
-            if dof.limits is not None:
-                ET.SubElement(
-                    element,
-                    "limit",
-                    lower=str(dof.limits[0]),
-                    upper=str(dof.limits[1]),
-                    effort="1",
-                    velocity="1",
-                )
-        fixed = ET.SubElement(root, "joint", name=f"__trajectory_body_{joint.name}", type="fixed")
-        ET.SubElement(fixed, "parent", link=virtual)
-        ET.SubElement(fixed, "child", link=child.name)
-        _origin(fixed, np.linalg.inv(_frame_matrix(frame1)))
+        _urdf_joint(
+            root,
+            joint,
+            parent.name,
+            child.name,
+            virtual,
+            forward=forward,
+            origin=_frame_matrix(frame0),
+            mount=f"__trajectory_body_{joint.name}",
+        )
     ET.SubElement(root, "link", name="__trajectory_tip")
     mount = ET.SubElement(root, "joint", name="__trajectory_tip_mount", type="fixed")
     ET.SubElement(mount, "parent", link=cast(RigidBody, tip.body).name)

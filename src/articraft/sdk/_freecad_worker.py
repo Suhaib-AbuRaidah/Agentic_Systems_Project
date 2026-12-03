@@ -93,6 +93,12 @@ def _write_objects(document: Any, data: dict[str, Any], scratch: Path) -> None:
                 ("String", "ArticraftName", shape["name"]),
                 ("String", "GeometryKind", shape["kind"]),
             )
+            if "display_color" in shape:
+                obj.addProperty("App::PropertyFloatList", "ArticraftDisplayColor", "Appearance")
+                obj.ArticraftDisplayColor = shape["display_color"]
+            if shape.get("texture_asset"):
+                obj.addProperty("App::PropertyString", "ArticraftTextureAsset", "Appearance")
+                obj.ArticraftTextureAsset = shape["texture_asset"]
             body.addObject(obj)
 
     joints = {}

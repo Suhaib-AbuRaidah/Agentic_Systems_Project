@@ -241,7 +241,9 @@ class MainWindow(QMainWindow):
         options.addWidget(self.model, 1)
         self.format = ComboBox()
         for value in get_args(ArtifactFormat):
-            self.format.addItem({"auto": "Auto", "usdz": "USDZ", "fcstd": "FCStd"}[value], value)
+            self.format.addItem(
+                {"auto": "Auto", "usdz": "USDZ", "fcstd": "FCStd", "urdf": "URDF"}[value], value
+            )
         self.format.setCurrentIndex(self.format.findData(settings.artifact_format))
         self.format.setAccessibleName("Artifact format")
         self.format.setToolTip(
@@ -531,13 +533,14 @@ class MainWindow(QMainWindow):
         self.artifact_row.setVisible(run is not None)
         self.artifact_name.setText(artifact.name if artifact else "Run files")
         self.artifact_name.setToolTip(str(artifact or run) if run is not None else "")
-        self.viewer.setVisible(
-            artifact is not None and artifact.suffix.lower() in (".fcstd", ".usdz")
-        )
-        if artifact is not None:
-            self.viewer.setText(
-                "Open Chrono viewer" if artifact.suffix.lower() == ".fcstd" else "Open USDZ viewer"
-            )
+        viewer_text = {
+            ".fcstd": "Open Chrono viewer",
+            ".usdz": "Open USDZ viewer",
+            ".urdf": "Open URDF viewer",
+        }.get(artifact.suffix.lower() if artifact else "")
+        self.viewer.setVisible(viewer_text is not None)
+        if viewer_text is not None:
+            self.viewer.setText(viewer_text)
         self.current.setText(
             "Current generation" if busy or self._started is not None else "New generation"
         )

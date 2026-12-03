@@ -158,7 +158,7 @@ def texture_run(run_dir: Path) -> TextureRunResult:
     manifest = result_dir / "model.json"
     previous_manifest = manifest.read_bytes() if manifest.is_file() else None
     try:
-        if Path(Record.load(run_dir / "record.json").result).suffix.lower() == ".fcstd":
+        if Path(Record.load(run_dir / "record.json").result).suffix.lower() in {".fcstd", ".urdf"}:
             return TextureRunResult(succeeded=False, error="Texture export requires a USDZ result")
         os.chdir(workspace)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -239,9 +239,9 @@ def _compile_workspace(
             if kind == "cam" and request is not None and request.get("cam_task"):
                 cam_task = (workspace / request["cam_task"]).resolve()
                 cam_task.relative_to(workspace)
-            if artifact_format not in {"auto", "usdz", "fcstd"}:
+            if artifact_format not in {"auto", "usdz", "fcstd", "urdf"}:
                 raise ValueError(f"Unknown artifact format {artifact_format!r}")
-            if object_model.mates and artifact_format == "usdz":
+            if object_model.mates and artifact_format in {"usdz", "urdf"}:
                 raise ValueError(
                     "Advanced assembly mates require FCStd. Use artifact_format='auto' or 'fcstd'."
                 )
@@ -265,7 +265,7 @@ def _compile_workspace(
             mixed_cam = kind == "cam" and bool(
                 synthesis and synthesis.get("mechanism", {}).get("transmissions")
             )
-            if mixed_cam and artifact_format == "usdz":
+            if mixed_cam and artifact_format in {"usdz", "urdf"}:
                 raise ValueError(
                     "Mixed CAM and transmission synthesis needs FCStd for independent verification."
                 )
@@ -379,7 +379,14 @@ def _compile_workspace(
                 test_report,
                 compiler_failure_names={failure.name for failure in baseline_report.failures},
             )
-            if not use_freecad:
+            if artifact_format == "urdf":
+                from articraft.sdk.urdf import export_urdf
+
+                with tracker.phase("exporting URDF meshes and textures"):
+                    urdf = export_urdf(object_model, export_dir)
+                    result.urdf = str(urdf)
+                    _publish_trajectory_preview(export_dir, trajectory_preview, urdf)
+            elif not use_freecad:
                 with tracker.phase("exporting and validating the USDZ file"):
                     audit_metrics = _export_usdz(
                         object_model, export_dir, trajectory_preview, result
@@ -434,15 +441,7 @@ def _export_usdz(
     exported = export_assembly(model, export_dir)
     result.manifest = str(exported.manifest)
     result.usdz = str(exported.usdz)
-    if preview.is_file():
-        trajectory = json.loads(preview.read_text(encoding="utf-8"))
-        trajectory["usdz_sha256"] = hashlib.sha256(exported.usdz.read_bytes()).hexdigest()
-        destination = export_dir / "trajectories" / f"{exported.usdz.stem}.json"
-        destination.parent.mkdir(exist_ok=True)
-        temporary = destination.with_suffix(".tmp")
-        temporary.write_text(json.dumps(trajectory, allow_nan=False) + "\n", encoding="utf-8")
-        temporary.replace(destination)
-        print(f"[trajectory] Saved viewer trajectory: {destination}", file=sys.stderr, flush=True)
+    _publish_trajectory_preview(export_dir, preview, exported.usdz)
     audit = exported.audit
     return (
         TestMetric("export body count", float(audit.rigid_body_count), unit="count"),
@@ -451,6 +450,21 @@ def _export_usdz(
         TestMetric("export triangle count", float(audit.triangle_count), unit="triangles"),
         TestMetric("export meshes with normals", float(audit.meshes_with_normals), unit="meshes"),
     )
+
+
+def _publish_trajectory_preview(export_dir: Path, preview: Path, artifact: Path) -> None:
+    if not preview.is_file():
+        return
+    kind = artifact.suffix[1:]
+    trajectory = json.loads(preview.read_text(encoding="utf-8"))
+    trajectory[f"{kind}_sha256"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    name = f"urdf-{artifact.stem}" if kind == "urdf" else artifact.stem
+    destination = export_dir / "trajectories" / f"{name}.json"
+    destination.parent.mkdir(exist_ok=True)
+    temporary = destination.with_suffix(".tmp")
+    temporary.write_text(json.dumps(trajectory, allow_nan=False) + "\n", encoding="utf-8")
+    temporary.replace(destination)
+    print(f"[trajectory] Saved viewer trajectory: {destination}", file=sys.stderr, flush=True)
 
 
 @contextlib.contextmanager
@@ -664,14 +678,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_dir", nargs="?")
     parser.add_argument("--raw", action="store_true")
     parser.add_argument("--physics", action="store_true")
-    parser.add_argument("--artifact-format", choices=("auto", "usdz", "fcstd"), default="auto")
+    parser.add_argument(
+        "--artifact-format", choices=("auto", "usdz", "fcstd", "urdf"), default="auto"
+    )
     try:
         options, remaining = parser.parse_known_args(args)
         if not options.run_dir or remaining:
             raise ValueError
     except (argparse.ArgumentError, ValueError):
         payload = CompileResult(
-            error="Usage: python -m articraft.compiler.worker <run_dir> [--artifact-format auto|usdz|fcstd]"
+            error=(
+                "Usage: python -m articraft.compiler.worker <run_dir> "
+                "[--artifact-format auto|usdz|fcstd|urdf]"
+            )
         ).to_payload()
         if "--raw" not in args:
             payload = with_compile_report(payload)

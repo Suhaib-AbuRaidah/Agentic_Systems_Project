@@ -52,6 +52,11 @@ or XWayland, the controls and Irrlicht viewport share one window with a resizabl
 Other window backends use separate windows. PySide6 is installed separately from the
 compiler and the existing Irrlicht viewer needs no rebuild.
 
+New FCStd exports carry the authored color and optional ambientCG asset ID for each shape.
+The viewer uses the cached base-color map or fetches it on first use, and displays the saved
+color if the map is unavailable. Pass `--no-textures` to skip texture lookups. Recompile older
+exports from their original Articraft source to include the appearance data.
+
 Select a joint DOF and use the slider or enter a position in radians or metres. The selected DOF
 is commanded temporarily while Chrono determines the other positions. Infeasible commands
 restore the last accepted configuration and leave the rejected command's diagnostics and

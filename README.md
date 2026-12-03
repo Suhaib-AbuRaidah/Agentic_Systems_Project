@@ -120,6 +120,18 @@ by default. CAM export supports one external circular roller per CAM. A stored
 path represents each roller centre at an offset from its physical cam rim.
 Mixed CAM and transmission synthesis selects FCStd in `auto` mode.
 
+## Export a textured URDF
+
+Select **URDF** in the desktop Artifact format menu, pass `--artifact-format urdf` on the
+CLI, or set `artifact_format="urdf"` in the Python API. Compile publishes a URDF bundle
+under `result/urdf/` with relative OBJ meshes and any available base-color texture maps.
+Keep the mesh and texture folders alongside the URDF when moving it.
+
+Open the result from the desktop or with `uv run articraft view runs/<run-id>`.
+The browser viewer shows the authored colors and textures and provides controls for the
+exported joints. URDF supports fixed, revolute, and prismatic joint trees. Use FCStd for
+assemblies with closed loops or transmission and CAM mates.
+
 ## Simulate a result
 
 Install the optional simulation tools and run the default drop test:

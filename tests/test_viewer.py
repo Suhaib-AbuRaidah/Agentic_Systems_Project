@@ -404,7 +404,7 @@ def test_viewer_passes_playback_option_to_browser(monkeypatch, tmp_path, play_tr
     monkeypatch.setattr(viewer, "load_viewer_run", lambda _: run)
     captured = {}
 
-    def handler(page, bootstrap, files, trajectories):
+    def handler(page, bootstrap, files, trajectories, assets):
         captured.update(json.loads(bootstrap))
 
     class Server:

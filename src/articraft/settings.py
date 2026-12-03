@@ -169,7 +169,7 @@ class Settings(BaseSettings):
         default=False,
         validation_alias="ARTICRAFT_PHYSICS",
     )
-    artifact_format: Literal["auto", "usdz", "fcstd"] = Field(
+    artifact_format: Literal["auto", "usdz", "fcstd", "urdf"] = Field(
         default="auto", validation_alias="ARTICRAFT_ARTIFACT_FORMAT"
     )
     compile_timeout_seconds: float = Field(
