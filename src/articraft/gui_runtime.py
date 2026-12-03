@@ -167,7 +167,7 @@ def history_events(run_dir: Path) -> Iterator[events.Event | str]:
 
 def viewer_command(run_dir: Path, artifact: Path) -> tuple[str, list[str]]:
     """Use the existing external viewer for the selected artifact format."""
-    if artifact.suffix.lower() == ".usdz":
+    if artifact.suffix.lower() in {".usdz", ".urdf"}:
         return sys.executable, ["-u", "-m", "articraft.app", "view", str(run_dir)]
     if artifact.suffix.lower() != ".fcstd":
         raise ValueError(f"No viewer for {artifact.suffix or artifact.name}")

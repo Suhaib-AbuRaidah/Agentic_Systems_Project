@@ -72,7 +72,7 @@ def generate(
     artifact_format: ArtifactFormat | None = typer.Option(
         None,
         "--artifact-format",
-        help="Output format. Auto selects FCStd for advanced mates and USDZ otherwise.",
+        help="Output format. URDF includes meshes and textures for joint trees.",
     ),
 ) -> None:
     """Generate an object from a prompt."""
@@ -152,7 +152,7 @@ def view(
         False, "--play-trajectory", help="Play the saved trajectory when the viewer opens."
     ),
 ) -> None:
-    """Open a run's USDZ outputs and any saved end-effector trajectory."""
+    """Open a run's USDZ or URDF outputs and any saved trajectory."""
     try:
         run_dir = _resolve_run_dir(run, output_dir)
         if artifact := _recorded_fcstd(run_dir):
@@ -192,6 +192,8 @@ def simulate(
             raise ValueError(f"Use ChronoKinematics for kinematic simulation of {artifact}")
         viewer_run = load_viewer_run(run_dir)
         usdz = viewer_run.files[str(viewer_run.versions[0]["id"])]
+        if usdz.suffix.lower() != ".usdz":
+            raise ValueError("Physics simulation requires USDZ. URDF viewer motion is kinematic.")
     except (OSError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
@@ -286,7 +288,7 @@ def _apply_textures(result: dict[str, Any]) -> None:
     A failure keeps the parametric result and does not change generation status.
     """
 
-    if str(result.get("status")) != "success":
+    if str(result.get("status")) != "success" or str(result.get("result", "")).endswith(".urdf"):
         return
     run = result.get("run")
     if not run:

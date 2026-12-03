@@ -109,6 +109,11 @@ USD rigid body.
 See [FreeCAD export](../src/articraft/sdk/docs/common/51_freecad_export.md) for format selection
 and the direct FCStd exporter.
 
+For a textured URDF joint tree, call `articraft.sdk.urdf.export_urdf(model, output_dir)`.
+It returns the URDF path in a numbered bundle containing the meshes and available base-color
+maps. Shapes retain their authored color when an image is unavailable. The separate
+`export_kinematic_urdf` helper still produces the lightweight trajectory synthesis input.
+
 ## Open the reference
 
 Start with the [SDK quickstart](../src/articraft/sdk/docs/common/00_quickstart.md).

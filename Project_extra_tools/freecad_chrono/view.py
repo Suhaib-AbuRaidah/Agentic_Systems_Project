@@ -6,10 +6,12 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from zipfile import BadZipFile
 
 from articraft.agent.record import Record
 from articraft.sdk import chrono
@@ -47,7 +49,7 @@ def _run_native(runtime: str, mode: str, *args: str | Path) -> None:
     subprocess.run([str(python), str(worker), mode, *map(str, args)], env=env, check=True)
 
 
-def _prepare(source: Path, assets: Path, samples: int) -> None:
+def _prepare(source: Path, assets: Path, samples: int, *, textures: bool = True) -> None:
     model = assets / "mechanism.json"
     _run_sdk_native(
         _native_python("freecad", None), "_freecad_worker.py", "--recover", source, model
@@ -62,6 +64,56 @@ def _prepare(source: Path, assets: Path, samples: int) -> None:
         json.dumps(chrono._drive_steps(drives, times), allow_nan=False), encoding="utf-8"
     )
     _run_native("freecad", "extract", source, assets)
+    if textures:
+        _apply_textures(assets)
+
+
+def _apply_textures(assets: Path) -> None:
+    from articraft.sdk.ambientcg import fetch_texture_set
+
+    scene_path = assets / "scene.json"
+    scene = json.loads(scene_path.read_text(encoding="utf-8"))
+    images: dict[str, Path | None] = {}
+    for parts in scene["meshes"].values():
+        for part in parts:
+            asset = part["texture_asset"]
+            # A standalone FCStd may be untrusted. Accept asset IDs only, never paths or URLs.
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", asset):
+                continue
+            if asset not in images:
+                try:
+                    images[asset] = fetch_texture_set(asset).base_color.resolve()
+                except (BadZipFile, OSError, RuntimeError) as exc:
+                    print(f"Texture {asset} unavailable: {exc}", file=sys.stderr)
+                    images[asset] = None
+            if (image := images[asset]) is None:
+                continue
+            try:
+                _add_texture_coordinates(assets / part["file"])
+            except (OSError, RuntimeError, ValueError) as exc:
+                print(f"Texture coordinates unavailable for {part['file']}: {exc}", file=sys.stderr)
+                continue
+            part["texture"] = str(image)
+    scene_path.write_text(json.dumps(scene, allow_nan=False), encoding="utf-8")
+
+
+def _add_texture_coordinates(path: Path) -> None:
+    import numpy as np
+    import trimesh
+    import xatlas
+
+    mesh = trimesh.load_mesh(path)
+    vertices = np.asarray(mesh.vertices, dtype=np.float32)
+    mapping, faces, uvs = xatlas.parametrize(vertices, np.asarray(mesh.faces, dtype=np.uint32))
+    # OBJ can index UVs independently, preserving shared position vertices at atlas seams.
+    lines = [f"v {x:.9g} {y:.9g} {z:.9g}\n" for x, y, z in vertices]
+    lines.extend(f"vt {u:.9g} {v:.9g}\n" for u, v in uvs)
+    lines.extend(
+        "f " + " ".join(f"{mapping[i] + 1}/{i + 1}" for i in face) + "\n" for face in faces
+    )
+    staged = path.with_suffix(".tmp")
+    staged.write_text("".join(lines), encoding="utf-8")
+    staged.replace(path)
 
 
 def main() -> int:
@@ -70,6 +122,7 @@ def main() -> int:
     parser.add_argument("--samples", type=int, default=361, help="Position solves per drive cycle")
     parser.add_argument("--speed", type=float, default=0.25, help="Drive clock speed multiplier")
     parser.add_argument("--show-paths", action="store_true", help="Draw the path mate curves")
+    parser.add_argument("--no-textures", action="store_true", help="Use only the saved colors")
     parser.add_argument("--targets", type=Path, help="Use saved target trajectory JSON")
     args = parser.parse_args()
     if args.samples < 2:
@@ -105,7 +158,7 @@ def main() -> int:
                     run = None
         with TemporaryDirectory(prefix="articraft-chrono-viewer-") as temporary:
             assets = Path(temporary)
-            _prepare(source, assets, args.samples)
+            _prepare(source, assets, args.samples, textures=not args.no_textures)
             model = json.loads((assets / "mechanism.json").read_text())
             try:
                 targets = load_targets(source, run, model, args.targets)

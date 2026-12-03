@@ -11,10 +11,12 @@ from types import SimpleNamespace
 
 import pytest
 from build123d import Box, Pos
+from PIL import Image
 
 from articraft.agent.record import Record
-from articraft.sdk import WORLD, JointDOF, RigidBodyAssembly
+from articraft.sdk import WORLD, JointDOF, Material, RigidBodyAssembly
 from articraft.sdk import chrono as chrono_sdk
+from articraft.sdk.ambientcg import TextureSet
 from articraft.sdk.freecad_export import export_freecad
 
 EXTRA_TOOLS = Path(__file__).resolve().parents[1] / "Project_extra_tools" / "freecad_chrono"
@@ -85,9 +87,11 @@ def test_chrono_viewer_uses_published_artifact_and_body_local_metres(tmp_path: P
     scene = json.loads((assets / "scene.json").read_text())
     assert scene["label"] == "display_mesh"
     assert scene["center"] == pytest.approx((0.23, 0.34, 0.45))
+    (mesh,) = scene["meshes"]["base"]
+    assert mesh["color"] is None and not mesh["texture_asset"]
     vertices = [
         tuple(map(float, fields[1:]))
-        for line in (assets / scene["meshes"]["base"]).read_text().splitlines()
+        for line in (assets / mesh["file"]).read_text().splitlines()
         if (fields := line.split())[0] == "v"
     ]
     assert tuple(min(axis) for axis in zip(*vertices, strict=True)) == pytest.approx(
@@ -98,7 +102,9 @@ def test_chrono_viewer_uses_published_artifact_and_body_local_metres(tmp_path: P
     )
 
 
-def test_viewer_moves_visual_bodies_with_live_constraints(tmp_path: Path) -> None:
+def test_viewer_moves_visual_bodies_with_live_constraints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     opt = Path(sys.prefix) / "opt"
     freecad, chrono = (opt / f"articraft-{runtime}" for runtime in ("freecad", "chrono"))
     if not all((prefix / "bin" / "python").is_file() for prefix in (freecad, chrono)):
@@ -106,8 +112,10 @@ def test_viewer_moves_visual_bodies_with_live_constraints(tmp_path: Path) -> Non
 
     model = RigidBodyAssembly("live_gears")
     base, pinion, wheel = (model.rigid_body(name) for name in ("base", "pinion", "wheel"))
-    for body in (base, pinion, wheel):
+    for body in (base, pinion):
         body.add(Box(0.02, 0.02, 0.02), name="block")
+    wheel.add(Box(0.02, 0.02, 0.02), name="block", material=Material.STEEL, color=(0.2, 0.4, 0.6))
+    base.add(Pos(0, 0, 0.02) * Box(0.01, 0.01, 0.01), name="cap", color=(0.8, 0.4, 0.2))
     model.joint("mount", WORLD.at(), base.at())
     model.joint("input", base.at(), pinion.at(), dofs=(JointDOF("rotZ"),))
     model.joint("output", base.at((0.04, 0, 0)), wheel.at(), dofs=(JointDOF("rotZ", (-1.0, 1.0)),))
@@ -115,8 +123,18 @@ def test_viewer_moves_visual_bodies_with_live_constraints(tmp_path: Path) -> Non
     model.drive("drive", "input", "rotZ", initial_position=0, final_position=0.4, duration=1)
     artifact = export_freecad(model, tmp_path / "model.FCStd")
 
+    sample = tmp_path / "texture.png"
+    Image.new("RGB", (4, 4), "white").save(sample)
+    monkeypatch.setattr(
+        "articraft.sdk.ambientcg.fetch_texture_set",
+        lambda asset: TextureSet(asset, "test", sample),
+    )
     launcher = runpy.run_path(str(EXTRA_TOOLS / "view.py"))
     launcher["_prepare"](artifact, tmp_path, 3)
+    scene = json.loads((tmp_path / "scene.json").read_text())
+    (mesh,) = scene["meshes"]["wheel"]
+    assert mesh["texture_asset"] == Material.STEEL.texture
+    assert mesh["texture"] == str(sample)
     steps = json.loads((tmp_path / "commands.json").read_text())
     assert [time for time, _ in steps] == [0.0, 0.5, 1.0]
     for (_, commands), position in zip(steps, (0.0, 0.2, 0.4), strict=True):
@@ -142,6 +160,14 @@ engine, scene = _build_system(assets)
 wheel = engine.bodies["wheel"]
 assert not wheel.IsFixed()
 assert wheel.GetVisualModel().GetNumShapes() == 1
+material = wheel.GetVisualShape(0).GetMaterial(0)
+assert material.GetKdTexture() == str(assets / "texture.png")
+color = material.GetDiffuseColor()
+assert all(math.isclose(a, b, abs_tol=1e-7) for a, b in zip(
+    (color.R, color.G, color.B), (0.2, 0.4, 0.6)
+))
+assert len(scene["visual_meshes"]["wheel"][0].GetIndicesUV()) == 12
+assert engine.bodies["base"].GetVisualModel().GetNumShapes() == 2
 steps = json.loads((assets / "commands.json").read_text())
 targets = [{
     "name": "test target", "body": "wheel", "point": [0.01, 0, 0.01], "base": "base",

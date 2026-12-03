@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Literal, TypedDict
 
 CompileStatus = Literal["success", "error"]
-ArtifactFormat = Literal["auto", "usdz", "fcstd"]
+ArtifactFormat = Literal["auto", "usdz", "fcstd", "urdf"]
 
 
 class _CompilePayloadBase(TypedDict):
@@ -36,6 +36,7 @@ class CompilePayload(_CompilePayloadBase, total=False):
     compile_stats: dict[str, Any]
     artifact: str
     fcstd: str
+    urdf: str
 
     # Attached by the workspace once the subprocess is collected.
     returncode: int | None
@@ -59,6 +60,7 @@ class CompileResult:
     traceback: str = ""
     compile_stats: dict[str, Any] | None = None
     fcstd: str = ""
+    urdf: str = ""
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> CompileResult:
@@ -70,6 +72,7 @@ class CompileResult:
             manifest=str(payload.get("manifest") or ""),
             usdz=str(payload.get("usdz") or (artifact if suffix == ".usdz" else "")),
             fcstd=str(payload.get("fcstd") or (artifact if suffix == ".fcstd" else "")),
+            urdf=str(payload.get("urdf") or (artifact if suffix == ".urdf" else "")),
             test_report=payload.get("test_report"),
             stdout=str(payload.get("stdout") or ""),
             stderr=str(payload.get("stderr") or ""),
@@ -98,8 +101,10 @@ class CompileResult:
             payload["compile_stats"] = self.compile_stats
         if self.fcstd:
             payload["fcstd"] = self.fcstd
-        if self.fcstd or self.usdz:
-            payload["artifact"] = self.fcstd or self.usdz
+        if self.urdf:
+            payload["urdf"] = self.urdf
+        if artifact := self.fcstd or self.urdf or self.usdz:
+            payload["artifact"] = artifact
         if include_returncode:
             payload["returncode"] = returncode
         return payload

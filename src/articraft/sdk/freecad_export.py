@@ -167,17 +167,20 @@ def _definition(resolved: ResolvedRigidBodyAssembly, scratch: Path) -> dict[str,
         shapes = []
         for item in body._iter_shapes():
             geometry = item.geometry
+            data: dict[str, object] = {"name": item.name}
+            display = item.display_material
+            if display is not None:
+                data["display_color"] = display.base_color
+                data["texture_asset"] = display.texture
             if isinstance(geometry, MeshGeometry):
-                shapes.append(
-                    {
-                        "name": item.name,
-                        "kind": "Mesh",
-                        "faces": geometry.faces,
-                        "vertices": [[coord * _MM_PER_M for coord in v] for v in geometry.vertices],
-                    }
+                data.update(
+                    kind="Mesh",
+                    faces=geometry.faces,
+                    vertices=[[coord * _MM_PER_M for coord in v] for v in geometry.vertices],
                 )
             else:
-                shapes.append({"name": item.name, "kind": "BREP", "file": brep(geometry)})
+                data.update(kind="BREP", file=brep(geometry))
+            shapes.append(data)
         bodies.append(
             {
                 "name": body.name,

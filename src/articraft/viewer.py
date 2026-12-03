@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import mimetypes
 import re
 import webbrowser
 from dataclasses import dataclass, field
@@ -15,9 +16,11 @@ import numpy as np
 from pxr import Usd, UsdPhysics
 
 from articraft import package_dir
+from articraft._urdf_view import read_urdf_version
 from articraft._usd import attribute as _usd_attribute
 from articraft._usd import bodies_scope as _bodies_scope
 from articraft._usd import reversed_tree_edges
+from articraft.agent.record import Record
 from articraft.sdk import JointAxis, JointDOF, PhysicsState, RigidBodyAssembly
 from articraft.sdk.assembly import (
     Joint,
@@ -35,6 +38,7 @@ class ViewerRun:
     versions: tuple[dict[str, object], ...]
     files: dict[str, Path]
     trajectories: dict[str, Path] = field(default_factory=dict)
+    assets: dict[str, Path] = field(default_factory=dict)
 
     def bootstrap(self) -> dict[str, object]:
         return {"versions": self.versions}
@@ -42,25 +46,38 @@ class ViewerRun:
 
 def load_viewer_run(run_dir: Path | str) -> ViewerRun:
     run_dir = Path(run_dir).resolve()
-    usdz_dir = run_dir / "result" / "usdz"
+    result = run_dir / "result"
+    usdz_dir = result / "usdz"
+    usdz_paths = list(usdz_dir.glob("*.usdz"))
+    record = Record.load(run_dir / "record.json")
+    urdf = Path(record.result).suffix.lower() == ".urdf" or not usdz_paths
+    urdf_paths = list((result / "urdf").glob("*/*.urdf")) if urdf else []
     paths = sorted(
-        (path for path in usdz_dir.glob("*.usdz") if path.stem.isdigit()),
+        (path for path in urdf_paths or usdz_paths if path.stem.isdigit()),
         key=lambda path: int(path.stem),
         reverse=True,
     )
     if not paths:
-        raise ValueError(f"no numbered USDZ files found in {usdz_dir}")
+        raise ValueError(f"no numbered USDZ files or URDF bundles found in {result}")
 
-    versions = tuple(_read_version(path) | _read_trajectory(run_dir, path) for path in paths)
+    assets: dict[str, Path] = {}
+    versions = tuple(
+        read_urdf_version(path, assets)
+        if path.suffix == ".urdf"
+        else _read_version(path) | _read_trajectory(run_dir, path)
+        for path in paths
+    )
     files = {str(version["id"]): path for version, path in zip(versions, paths, strict=True)}
     trajectories: dict[str, Path] = {}
     for version, path in zip(versions, paths, strict=True):
-        trajectory = run_dir / "result" / "trajectories" / f"{path.stem}.json"
+        kind = path.suffix[1:]
+        name = f"urdf-{path.stem}" if kind == "urdf" else path.stem
+        trajectory = result / "trajectories" / f"{name}.json"
         if not trajectory.is_file():
             continue
         try:
             payload = json.loads(trajectory.read_text(encoding="utf-8"))
-            if payload.get("usdz_sha256") != hashlib.sha256(path.read_bytes()).hexdigest():
+            if payload.get(f"{kind}_sha256") != hashlib.sha256(path.read_bytes()).hexdigest():
                 continue
             if payload.get("schema_version") != 1:
                 continue
@@ -68,7 +85,7 @@ def load_viewer_run(run_dir: Path | str) -> ViewerRun:
             continue
         trajectories[path.stem] = trajectory
         version["end_effector_trajectory_url"] = f"/api/trajectories/{path.stem}"
-    return ViewerRun(versions=versions, files=files, trajectories=trajectories)
+    return ViewerRun(versions=versions, files=files, trajectories=trajectories, assets=assets)
 
 
 def _read_trajectory(run_dir: Path, usdz: Path) -> dict[str, object]:
@@ -96,7 +113,9 @@ def serve_viewer(
     bootstrap = json.dumps(
         viewer_run.bootstrap() | {"play_trajectory": play_trajectory}, separators=(",", ":")
     ).encode()
-    handler = _handler(page, bootstrap, viewer_run.files, viewer_run.trajectories)
+    handler = _handler(
+        page, bootstrap, viewer_run.files, viewer_run.trajectories, viewer_run.assets
+    )
 
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
@@ -477,6 +496,7 @@ def _handler(
     bootstrap: bytes,
     files: dict[str, Path],
     trajectories: dict[str, Path] | None = None,
+    assets: dict[str, Path] | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     solvers: dict[str, ResolvedRigidBodyAssembly | None] = {}
 
@@ -485,7 +505,9 @@ def _handler(
         # slider drag asks for a pose many times a second.
         if version not in solvers:
             path = files.get(version)
-            solvers[version] = kinematics_from_usdz(path) if path is not None else None
+            solvers[version] = (
+                kinematics_from_usdz(path) if path is not None and path.suffix == ".usdz" else None
+            )
         return solvers[version]
 
     class ViewerHandler(BaseHTTPRequestHandler):
@@ -522,10 +544,16 @@ def _handler(
             if trajectory is not None:
                 self._send(200, "application/json", trajectory.read_bytes())
                 return
-            match = re.fullmatch(r"/models/(\d+)\.usdz", route)
+            asset = (assets or {}).get(route)
+            if asset is not None:
+                media_type = mimetypes.guess_type(asset.name)[0] or "application/octet-stream"
+                self._send(200, media_type, asset.read_bytes())
+                return
+            match = re.fullmatch(r"/models/(\d+)(\.usdz|\.urdf)", route)
             path = files.get(match.group(1)) if match else None
-            if path is not None:
-                self._send(200, "model/vnd.usdz+zip", path.read_bytes())
+            if path is not None and match is not None and path.suffix == match.group(2):
+                media_type = "model/vnd.usdz+zip" if path.suffix == ".usdz" else "application/xml"
+                self._send(200, media_type, path.read_bytes())
                 return
             if route == "/favicon.ico":
                 self._send(204, "image/x-icon", b"")
