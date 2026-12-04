@@ -247,18 +247,27 @@ def test_desktop_model_preset_selects_provider_and_sends_effort(
     assert received["effort"] == effort
 
 
-@pytest.mark.parametrize("edit_mode", [False, True], ids=["new-object", "revision"])
-def test_desktop_generates_from_the_selected_completed_run_only_in_edit_mode(
-    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit_mode: bool
+@pytest.mark.parametrize(
+    ("edit_mode", "source_status"),
+    [(False, "success"), (True, "success"), (True, "error")],
+    ids=["new-object", "revise-success", "revise-failure"],
+)
+def test_desktop_generates_from_the_selected_run_only_in_edit_mode(
+    window: MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    edit_mode: bool,
+    source_status: str,
 ) -> None:
-    for name in ("aaa-editable", "bbb-artifact-only"):
+    for name, status in (("aaa-editable", source_status), ("bbb-artifact-only", "success")):
         run_dir = tmp_path / name
-        artifact = run_dir / "result" / "object.usdz"
-        artifact.parent.mkdir(parents=True)
-        artifact.touch()
-        Record(run_id=name, status="success", result="result/object.usdz").save(
-            run_dir / "record.json"
-        )
+        record = Record(run_id=name, status=status)
+        if status == "success":
+            artifact = run_dir / "result" / "object.usdz"
+            artifact.parent.mkdir(parents=True)
+            artifact.touch()
+            record.result = artifact.relative_to(run_dir).as_posix()
+        record.save(run_dir / "record.json")
     source = tmp_path / "aaa-editable"
     (source / "workspace").mkdir()
     (source / "workspace" / "main.py").touch()

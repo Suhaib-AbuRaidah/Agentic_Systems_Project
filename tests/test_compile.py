@@ -59,6 +59,9 @@ def test_create_run_seeds_an_editable_scaffold_and_docs(tmp_path) -> None:
 
 def test_revision_keeps_synthesis_inputs_and_starts_with_fresh_results(tmp_path: Path) -> None:
     source = LocalWorkspace(output_dir=tmp_path).create_run("source")
+    latest_main = "# Latest saved revision\n" + DEFAULT_MAIN_PY
+    (source / "workspace" / "main.py").write_text(latest_main)
+    Record(run_id=source.name, status="error", error="compile failed").save(source / "record.json")
     task = source / "workspace" / "cam_task.json"
     task.write_text("{}")
     (source / "workspace" / "linked_task.json").symlink_to(task)
@@ -71,6 +74,7 @@ def test_revision_keeps_synthesis_inputs_and_starts_with_fresh_results(tmp_path:
 
     revision = LocalWorkspace(output_dir=tmp_path, source_run=source).create_run("revision")
     workspace = revision / "workspace"
+    assert (workspace / "main.py").read_text() == latest_main
     assert (workspace / "docs" / "sdk").is_symlink()
     assert not (workspace / "linked_task.json").is_symlink()
     assert (workspace / "linked_task.json").read_text() == "{}"

@@ -165,7 +165,7 @@ class MainWindow(QMainWindow):
         self.edit_object.setObjectName("editObject")
         self.edit_object.setCheckable(True)
         self.edit_object.setEnabled(False)
-        self.edit_object.setToolTip("Select a completed object with saved source to edit")
+        self.edit_object.setToolTip("Select a finished run with a saved main.py to edit")
         self.edit_object.toggled.connect(self._toggle_edit_object)
         top.addWidget(self.edit_object)
         self.tokens = self._metric(top, "Tokens")
@@ -588,8 +588,7 @@ class MainWindow(QMainWindow):
         artifact = recorded_artifact(run, record.result) if run is not None else None
         can_edit = (
             not busy
-            and record.status == "success"
-            and artifact is not None
+            and record.status in {"success", "error"}
             and run is not None
             and (run / "workspace" / "main.py").is_file()
         )
@@ -597,9 +596,9 @@ class MainWindow(QMainWindow):
             self.edit_object.setChecked(False)
         self.edit_object.setEnabled(can_edit)
         self.edit_object.setToolTip(
-            "Use this object's source to generate a revision"
+            "Start a new revision from the latest saved workspace"
             if can_edit
-            else "Select a completed object with saved source to edit"
+            else "Select a finished run with a saved main.py to edit"
         )
         self.artifact_row.setVisible(run is not None)
         self.artifact_name.setText(artifact.name if artifact else "Run files")
