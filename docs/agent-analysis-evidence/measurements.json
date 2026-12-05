@@ -1,0 +1,1791 @@
+{
+  "schema_version": 1,
+  "offline_regression": {
+    "revision": "937012c938e2ed269874fdfeac2c124b1f0ccbf9",
+    "environment": "Linux, Python 3.12.9, QT_QPA_PLATFORM=offscreen, local FreeCAD and PyChrono runtimes",
+    "passed": 20,
+    "duration_s": 31.34,
+    "pytest_targets": [
+      "tests/test_agent_tools.py::test_read_rejects_path_escape",
+      "tests/test_agent_tools.py::test_read_can_open_symlinked_sdk_docs",
+      "tests/test_agent_tools.py::test_write_rejects_symlinked_sdk_docs",
+      "tests/test_agent_tools.py::test_exec_command_rejects_cwd_outside_run_dir",
+      "tests/test_agent_tools.py::test_exec_command_does_not_receive_api_credentials",
+      "tests/test_compile.py::test_compile_worker_runs_from_run_dir_without_api_credentials",
+      "tests/test_compile.py::test_revision_rejects_missing_source_and_external_workspace_links",
+      "tests/test_compile.py::test_failed_checks_save_a_usdz_without_publishing_it",
+      "tests/test_agent_logging.py::test_malformed_tool_arguments_are_reported_without_breaking_logging",
+      "tests/test_trajectory_synthesis.py::test_optimized_feedback_requires_matching_rebuilt_tip_and_detects_stale_target",
+      "tests/test_trajectory_synthesis.py::test_tool_timeout_and_cancellation_leave_no_live_worker",
+      "tests/test_trajectory_synthesis.py::test_timeout_invalidates_a_result_written_before_worker_exit",
+      "tests/test_planar_transmissions.py::test_transmission_geometry_can_fail_between_valid_samples",
+      "tests/test_planar_transmissions.py::test_transmission_tool_and_compiler_verify_rebuilt_motion",
+      "tests/test_chrono_compile.py::test_compiler_checks_overlaps_during_chrono_motion",
+      "tests/test_agent_scenarios.py::test_agent_repairs_a_missing_run_tests_with_real_signals",
+      "tests/test_api.py::test_generate_revision_edits_a_copy_and_compiles_it",
+      "tests/test_gui.py::test_desktop_cancel_waits_for_cleanup_without_blocking"
+    ]
+  },
+  "benchmark": {
+    "model": "gpt-6-luna",
+    "reasoning_effort": "medium",
+    "model_turn_cap": 100,
+    "metered_allowance_usd_per_attempt": 0.3,
+    "samples_per_complete_replay": 201,
+    "baseline_revision": "f3853d313bad24ef51637af88f95de166cfdbe21"
+  },
+  "cases": [
+    {
+      "scenario": "Four-joint pick-and-place",
+      "study": "robotic",
+      "mechforge": {
+        "state": "exported",
+        "snapshot": "de9944d3d68929db277c3acfe767eb24efe140dd",
+        "duration_s": 852.0033637969755,
+        "cost_usd": 0.097132595,
+        "calls": 69,
+        "compile_attempts": 14,
+        "prompt_sha256": "76a4764b1d4352900f615a73c1deec106e4754c4dee4f6c03a5e44f1dc2eeaaf",
+        "independent_measurement": {
+          "position_max_error_m": 0.006279281978371033,
+          "orientation_max_error_deg": 1.741036367004602,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 0.34076484122469247,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "joint_path"
+        }
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 434.46675558103016,
+        "cost_usd": 0.06308138,
+        "calls": 30,
+        "compile_attempts": 4,
+        "prompt_sha256": "76a4764b1d4352900f615a73c1deec106e4754c4dee4f6c03a5e44f1dc2eeaaf",
+        "independent_measurement": {
+          "position_max_error_m": 6.395356834685837e-15,
+          "orientation_max_error_deg": 1.7075472925031877e-06,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 3.470640057021818e-13,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "joint_path"
+        }
+      }
+    },
+    {
+      "scenario": "Cylindrical inspection arm",
+      "study": "robotic",
+      "mechforge": {
+        "state": "exported",
+        "snapshot": "97b9c45a3592b15ab5441d85ac978c35ac797f22",
+        "duration_s": 1068.4963273279718,
+        "cost_usd": 0.16313401,
+        "calls": 81,
+        "compile_attempts": 15,
+        "prompt_sha256": "6d686923d030b1ebfb57354c3d32e434cfb785e54314d046c0e5ed851b90d131",
+        "independent_measurement": {
+          "position_max_error_m": 0.007000730739345736,
+          "orientation_max_error_deg": 0.26731485549581036,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 0.9058428693786659,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "joint_path"
+        }
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 1295.1701966929832,
+        "cost_usd": 0.16975421,
+        "calls": 77,
+        "compile_attempts": 6,
+        "prompt_sha256": "6d686923d030b1ebfb57354c3d32e434cfb785e54314d046c0e5ed851b90d131",
+        "independent_measurement": {
+          "position_max_error_m": 0.006501633693878373,
+          "orientation_max_error_deg": 0.12299409042673028,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 0.8412633966639613,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "joint_path"
+        }
+      }
+    },
+    {
+      "scenario": "SCARA packaging robot",
+      "study": "robotic",
+      "mechforge": {
+        "state": "prompt_only"
+      },
+      "baseline": {
+        "state": "prompt_only"
+      }
+    },
+    {
+      "scenario": "Six-axis welding arm",
+      "study": "robotic",
+      "mechforge": {
+        "state": "prompt_only"
+      },
+      "baseline": {
+        "state": "prompt_only"
+      }
+    },
+    {
+      "scenario": "Cartesian dispensing robot",
+      "study": "robotic",
+      "mechforge": {
+        "state": "prompt_only"
+      },
+      "baseline": {
+        "state": "prompt_only"
+      }
+    },
+    {
+      "scenario": "Gear-driven diverter gate",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "exported",
+        "snapshot": "97b9c45a3592b15ab5441d85ac978c35ac797f22",
+        "duration_s": 729.0981459289906,
+        "cost_usd": 0.05554422,
+        "calls": 40,
+        "compile_attempts": 6,
+        "prompt_sha256": "c47f918807bfa196c46bc989f6c2c60397dfaae275c7f55b35d04797b2ec32ab",
+        "independent_measurement": {
+          "position_max_error_m": 0.0003775885570780823,
+          "orientation_max_error_deg": 0.033283209266162565,
+          "angular_max_error_deg": 0.033283209266162565,
+          "normalized_position_max_error_pct": 0.01849079548120402,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Native drive and gear constraint recovered from final FCStd"
+        }
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 549.4524585779873,
+        "cost_usd": 0.04359482,
+        "calls": 24,
+        "compile_attempts": 4,
+        "prompt_sha256": "c47f918807bfa196c46bc989f6c2c60397dfaae275c7f55b35d04797b2ec32ab",
+        "independent_measurement": {
+          "position_max_error_m": 0.9192388155425117,
+          "orientation_max_error_deg": 90.0,
+          "angular_max_error_deg": 90.0,
+          "normalized_position_max_error_pct": 45.015815807855304,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stationary USDZ reference pose"
+        },
+        "direct_preview_measurement": {
+          "position_max_error_m": 3.371747884011707e-08,
+          "orientation_max_error_deg": 0.0,
+          "angular_max_error_deg": 0.0,
+          "normalized_position_max_error_pct": 1.6511702849233902e-06,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Authored input and output joint commands applied to the exported USDZ joint frames"
+        }
+      }
+    },
+    {
+      "scenario": "Rack-and-pinion positioning carriage",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "exported",
+        "snapshot": "97b9c45a3592b15ab5441d85ac978c35ac797f22",
+        "duration_s": 429.45559482398676,
+        "cost_usd": 0.05842414,
+        "calls": 35,
+        "compile_attempts": 2,
+        "prompt_sha256": "610948da40905e0281cc9b3301607ba1387a626966f14aaa45653c073a69ad55",
+        "independent_measurement": {
+          "position_max_error_m": 0.0001972784607299216,
+          "orientation_max_error_deg": null,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 0.0123299037956201,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Native drive and rack-and-pinion constraint recovered from final FCStd"
+        }
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 667.6117443120456,
+        "cost_usd": 0.08773143,
+        "calls": 44,
+        "compile_attempts": 2,
+        "prompt_sha256": "610948da40905e0281cc9b3301607ba1387a626966f14aaa45653c073a69ad55",
+        "independent_measurement": {
+          "position_max_error_m": 0.8,
+          "orientation_max_error_deg": null,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 50.0,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stationary USDZ reference pose"
+        },
+        "direct_preview_measurement": {
+          "position_max_error_m": 2.7755575615628914e-17,
+          "orientation_max_error_deg": null,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 1.734723475976807e-15,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Authored input and output joint commands applied to the exported USDZ joint frames"
+        }
+      }
+    },
+    {
+      "scenario": "Cam-operated lifting platform",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "failed",
+        "snapshot": "97b9c45a3592b15ab5441d85ac978c35ac797f22",
+        "duration_s": 843.0697215860127,
+        "cost_usd": 0.15856831,
+        "calls": 100,
+        "compile_attempts": 4,
+        "prompt_sha256": "d4b310b061c4a1d7b82b0463818eff295da8e214b4af013d19b91e807d8f33e6",
+        "diagnosis": "agent hit max turns limit",
+        "independent_measurement": {
+          "position_max_error_m": null,
+          "orientation_max_error_deg": null,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": null,
+          "motion_coverage_pct": null,
+          "samples_measured": 0,
+          "samples_required": 201
+        }
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 1945.5965042160242,
+        "cost_usd": 0.081875565,
+        "calls": 45,
+        "compile_attempts": 5,
+        "prompt_sha256": "d4b310b061c4a1d7b82b0463818eff295da8e214b4af013d19b91e807d8f33e6",
+        "independent_measurement": {
+          "position_max_error_m": 0.22,
+          "orientation_max_error_deg": null,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 50.0,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stationary USDZ reference pose"
+        }
+      }
+    },
+    {
+      "scenario": "Geared rack-and-pinion transfer carriage",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "exported",
+        "snapshot": "97b9c45a3592b15ab5441d85ac978c35ac797f22",
+        "duration_s": 458.8411134509952,
+        "cost_usd": 0.05260086,
+        "calls": 27,
+        "compile_attempts": 4,
+        "prompt_sha256": "f73d78bb6bfdf2795172234d30a77d60c3500bd53c45e347e5bd617f68cd99ca",
+        "independent_measurement": {
+          "position_max_error_m": 0.0006521016271062857,
+          "orientation_max_error_deg": 0.311355591977227,
+          "angular_max_error_deg": 0.311355591977227,
+          "normalized_position_max_error_pct": 0.043243832230097194,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Native input drive and compound transmission recovered from final FCStd"
+        }
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 1224.134051970963,
+        "cost_usd": 0.10329773,
+        "calls": 66,
+        "compile_attempts": 6,
+        "prompt_sha256": "f73d78bb6bfdf2795172234d30a77d60c3500bd53c45e347e5bd617f68cd99ca",
+        "independent_measurement": {
+          "position_max_error_m": 0.7539822368615503,
+          "orientation_max_error_deg": 360.0,
+          "angular_max_error_deg": 360.0,
+          "normalized_position_max_error_pct": 50.0,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stationary USDZ reference pose"
+        },
+        "direct_preview_measurement": {
+          "position_max_error_m": 1.1102230246251565e-16,
+          "orientation_max_error_deg": 0.0,
+          "angular_max_error_deg": 0.0,
+          "normalized_position_max_error_pct": 7.362395095980363e-15,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Authored input and output joint commands applied to the exported USDZ joint frames"
+        }
+      }
+    },
+    {
+      "scenario": "Cam-driven oscillating transfer arm",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "failed",
+        "snapshot": "97b9c45a3592b15ab5441d85ac978c35ac797f22",
+        "duration_s": 1634.6480036500143,
+        "cost_usd": 0.19483709,
+        "calls": 100,
+        "compile_attempts": 3,
+        "prompt_sha256": "b4ced8fa11dbacf1e4aa2dde65ed3f45bcde1d8186e3651644e0e3bb3a390f41",
+        "diagnosis": "model query failed: BudgetError: The remaining $0.30 run allowance cannot cover another request"
+      },
+      "baseline": {
+        "state": "not_started"
+      }
+    },
+    {
+      "scenario": "Gear-driven sorting paddle",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "exported",
+        "snapshot": "382ceda2eb8cdbb24d45b32047c02e89960ec7af",
+        "duration_s": 324.4645862749894,
+        "cost_usd": 0.04309666,
+        "calls": 33,
+        "compile_attempts": 4,
+        "prompt_sha256": "d996b250199e9ada88c40dffc9200fa6cee993c3c748f0f5801a9b359a37014e",
+        "independent_measurement": {
+          "position_max_error_m": 0.00017427047509267012,
+          "orientation_max_error_deg": 0.022188806175435838,
+          "angular_max_error_deg": 0.022188806175435838,
+          "normalized_position_max_error_pct": 0.018490671711212155,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stored input drive and transmission constraints recovered from the final FCStd"
+        }
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 334.50390121201053,
+        "cost_usd": 0.04448748,
+        "calls": 29,
+        "compile_attempts": 4,
+        "prompt_sha256": "d996b250199e9ada88c40dffc9200fa6cee993c3c748f0f5801a9b359a37014e",
+        "independent_measurement": {
+          "position_max_error_m": 0.44999999999999996,
+          "orientation_max_error_deg": 59.99999999999999,
+          "angular_max_error_deg": 59.99999999999999,
+          "normalized_position_max_error_pct": 47.74648296345549,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stationary USDZ reference pose"
+        },
+        "direct_preview_measurement": {
+          "position_max_error_m": 1.1920929017435833e-08,
+          "orientation_max_error_deg": 0.0,
+          "angular_max_error_deg": 0.0,
+          "normalized_position_max_error_pct": 1.264849853865694e-06,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Authored input and output joint commands applied to the exported USDZ joint frames"
+        }
+      }
+    },
+    {
+      "scenario": "Rack-driven inspection shuttle",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "exported",
+        "snapshot": "382ceda2eb8cdbb24d45b32047c02e89960ec7af",
+        "duration_s": 561.0320224430179,
+        "cost_usd": 0.065675605,
+        "calls": 35,
+        "compile_attempts": 6,
+        "prompt_sha256": "ff1e2d5cd8c8726b71086a1a64b8db2cda8a5e20fdebf29cc771c917a02cdfa2",
+        "independent_measurement": {
+          "position_max_error_m": 0.003648024735693145,
+          "orientation_max_error_deg": null,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 0.3040020613077621,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stored input drive and transmission constraints recovered from the final FCStd"
+        }
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 574.7776083640056,
+        "cost_usd": 0.07155256,
+        "calls": 42,
+        "compile_attempts": 7,
+        "prompt_sha256": "ff1e2d5cd8c8726b71086a1a64b8db2cda8a5e20fdebf29cc771c917a02cdfa2",
+        "independent_measurement": {
+          "position_max_error_m": 0.6,
+          "orientation_max_error_deg": null,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 50.0,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stationary USDZ reference pose"
+        },
+        "direct_preview_measurement": {
+          "position_max_error_m": 0.0,
+          "orientation_max_error_deg": null,
+          "angular_max_error_deg": null,
+          "normalized_position_max_error_pct": 0.0,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Authored input and output joint commands applied to the exported USDZ joint frames"
+        }
+      }
+    },
+    {
+      "scenario": "Cam-driven sample lifter",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "failed",
+        "snapshot": "382ceda2eb8cdbb24d45b32047c02e89960ec7af",
+        "duration_s": 1363.9382915179594,
+        "cost_usd": 0.170603695,
+        "calls": 100,
+        "compile_attempts": 10,
+        "prompt_sha256": "bf6528fc7520c6a1c0b9eb744615ece83a4dcdba8b3f0401c6951179b5edf81c",
+        "diagnosis": "agent hit max turns limit"
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 609.6968539980007,
+        "cost_usd": 0.0528536,
+        "calls": 32,
+        "compile_attempts": 3,
+        "prompt_sha256": "bf6528fc7520c6a1c0b9eb744615ece83a4dcdba8b3f0401c6951179b5edf81c"
+      }
+    },
+    {
+      "scenario": "Geared loading tray",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "exported",
+        "snapshot": "382ceda2eb8cdbb24d45b32047c02e89960ec7af",
+        "duration_s": 474.5544333080179,
+        "cost_usd": 0.05435296,
+        "calls": 31,
+        "compile_attempts": 4,
+        "prompt_sha256": "6cc9a9842b6252625def69b9ec51e463fc1376eef1a8d7fef6272fa2f83a89a5",
+        "independent_measurement": {
+          "position_max_error_m": 2.039590718538875e-12,
+          "orientation_max_error_deg": 1.4526992674303725e-09,
+          "angular_max_error_deg": 1.4526992674303725e-09,
+          "normalized_position_max_error_pct": 1.8033941374434032e-10,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stored input drive and transmission constraints recovered from the final FCStd"
+        }
+      },
+      "baseline": {
+        "state": "exported",
+        "snapshot": "f3853d313bad24ef51637af88f95de166cfdbe21",
+        "duration_s": 643.5472177480115,
+        "cost_usd": 0.07097223,
+        "calls": 45,
+        "compile_attempts": 4,
+        "prompt_sha256": "6cc9a9842b6252625def69b9ec51e463fc1376eef1a8d7fef6272fa2f83a89a5",
+        "independent_measurement": {
+          "position_max_error_m": 0.5654866776461628,
+          "orientation_max_error_deg": 270.0,
+          "angular_max_error_deg": 270.0,
+          "normalized_position_max_error_pct": 50.0,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Stationary USDZ reference pose"
+        },
+        "direct_preview_measurement": {
+          "position_max_error_m": 2.7755575615628914e-17,
+          "orientation_max_error_deg": 0.0,
+          "angular_max_error_deg": 0.0,
+          "normalized_position_max_error_pct": 2.454131698660121e-15,
+          "motion_coverage_pct": 100.0,
+          "samples_measured": 201,
+          "samples_required": 201,
+          "source": "Authored input and output joint commands applied to the exported USDZ joint frames"
+        }
+      }
+    },
+    {
+      "scenario": "Cam-indexed sorting arm",
+      "study": "mechanically_coupled",
+      "mechforge": {
+        "state": "unfinished",
+        "diagnosis": "Passing intermediate compile, no final generation result."
+      },
+      "baseline": {
+        "state": "not_started"
+      }
+    }
+  ],
+  "inspection_arm_development": [
+    {
+      "stage": "Original modified attempt",
+      "snapshot": "de9944d3d68929db277c3acfe767eb24efe140dd",
+      "status": "error",
+      "reason": "generation cancelled",
+      "cost_usd": 0.04845293,
+      "time_s": 1544.2489803609787,
+      "calls": 29,
+      "compile_attempts": 4,
+      "token_usage": {
+        "total_tokens": 2101312,
+        "input_tokens": 2067414,
+        "cached_input_tokens": 1973223,
+        "cache_write_tokens": 94104,
+        "output_tokens": 33898
+      }
+    },
+    {
+      "stage": "Waypoint warm start",
+      "snapshot": "b8ceb7a6cb16ebf0eb706876fc7c64a9e092ae04",
+      "status": "error",
+      "reason": "agent hit max turns limit",
+      "cost_usd": 0.18219591,
+      "time_s": 2553.2849142369814,
+      "calls": 100,
+      "compile_attempts": 14,
+      "token_usage": {
+        "total_tokens": 12114942,
+        "output_tokens": 79075,
+        "input_tokens": 12035867,
+        "cached_input_tokens": 11841891,
+        "cache_write_tokens": 193676
+      }
+    },
+    {
+      "stage": "Staged fixed-geometry IK",
+      "snapshot": "aa15ebc60e3220242ab41d779839685b577d1f0e",
+      "status": "error",
+      "reason": "agent hit max turns limit",
+      "cost_usd": 0.125737755,
+      "time_s": 854.2643521259888,
+      "calls": 100,
+      "compile_attempts": 16,
+      "token_usage": {
+        "total_tokens": 8455901,
+        "cache_write_tokens": 142825,
+        "output_tokens": 50463,
+        "input_tokens": 8405438,
+        "cached_input_tokens": 8262313
+      }
+    },
+    {
+      "stage": "Budget reminder in changing prompt prefix",
+      "snapshot": "bbb39e8c05b39643e6a0d313866b11bf2eeed8cd",
+      "status": "error",
+      "reason": "model query failed: BudgetError: The remaining $0.30 run allowance cannot cover another request",
+      "cost_usd": 0.296713525,
+      "time_s": 307.5014871000312,
+      "calls": 38,
+      "compile_attempts": 7,
+      "token_usage": {
+        "cached_input_tokens": 0,
+        "total_tokens": 2296766,
+        "output_tokens": 25655,
+        "cache_write_tokens": 2270997,
+        "input_tokens": 2271111
+      }
+    },
+    {
+      "stage": "Stable prompt prefix",
+      "snapshot": "97b9c45a3592b15ab5441d85ac978c35ac797f22",
+      "status": "success",
+      "reason": "",
+      "cost_usd": 0.16313401,
+      "time_s": 1068.4963273279718,
+      "calls": 81,
+      "compile_attempts": 15,
+      "token_usage": {
+        "cache_write_tokens": 184160,
+        "input_tokens": 10427174,
+        "total_tokens": 10502498,
+        "output_tokens": 75324,
+        "cached_input_tokens": 10242771
+      }
+    }
+  ],
+  "historical_same_agent_ablation": {
+    "frozen": [
+      {
+        "scenario": "fourbar_swing",
+        "mode": "full",
+        "verdict": "PASS",
+        "claimed": "PASS",
+        "time_s": 454.945,
+        "cost_usd": 0.04393608,
+        "compiles": 4,
+        "repair_rounds": 3,
+        "measured": {
+          "value": 51.7648458451391,
+          "ok": true,
+          "detail": "measured range of the oscillating ground-pivot revolute joint = 51.76 deg on joint 'rocker_ground'; driver 'ground_crank' covers 375.0 deg (target 51.8 \u00b1 2.0 deg)"
+        }
+      },
+      {
+        "scenario": "fourbar_swing",
+        "mode": "baseline",
+        "verdict": "PASS \u2013 needs review: generated code allowed an isolated part: crank; generated code allowed an isolated part: coupler; generated code allowed an isolated part: rocker; USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps; numeric condition not demonstrated: no solved motion to measure",
+        "claimed": "PASS",
+        "time_s": 328.658,
+        "cost_usd": 0.04301039,
+        "compiles": 3,
+        "repair_rounds": 1,
+        "measured": null
+      },
+      {
+        "scenario": "slidercrank_stroke",
+        "mode": "full",
+        "verdict": "FAIL",
+        "claimed": "FAIL",
+        "time_s": 870.361,
+        "cost_usd": 0.14397766,
+        "compiles": 4,
+        "repair_rounds": 3,
+        "measured": null
+      },
+      {
+        "scenario": "slidercrank_stroke",
+        "mode": "baseline",
+        "verdict": "PASS \u2013 needs review: USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps; numeric condition not demonstrated: no solved motion to measure",
+        "claimed": "PASS",
+        "time_s": 391.583,
+        "cost_usd": 0.05308489,
+        "compiles": 3,
+        "repair_rounds": 1,
+        "measured": null
+      },
+      {
+        "scenario": "cam_lift",
+        "mode": "full",
+        "verdict": "PASS",
+        "claimed": "PASS",
+        "time_s": 722.062,
+        "cost_usd": 0.2464677,
+        "compiles": 4,
+        "repair_rounds": 1,
+        "measured": {
+          "value": 11.957478728877142,
+          "ok": true,
+          "detail": "measured range of the follower's prismatic joint = 11.96 mm on joint 'follower_slide'; driver 'cam_shaft' covers 363.0 deg (target 12.0 \u00b1 0.5 mm)"
+        }
+      },
+      {
+        "scenario": "cam_lift",
+        "mode": "baseline",
+        "verdict": "PASS \u2013 needs review: USDZ output without a solver re-check or Chrono solve: motion was checked only by independent joint sweeps; numeric condition not demonstrated: no solved motion to measure",
+        "claimed": "PASS",
+        "time_s": 537.451,
+        "cost_usd": 0.06848495,
+        "compiles": 7,
+        "repair_rounds": 3,
+        "measured": null
+      }
+    ],
+    "reruns": [
+      {
+        "scenario": "slidercrank_stroke",
+        "mode": "full",
+        "verdict": "FAIL",
+        "claimed": "FAIL",
+        "time_s": 369.044,
+        "cost_usd": 0.06036737,
+        "compiles": 4,
+        "repair_rounds": 3,
+        "measured": null
+      },
+      {
+        "scenario": "slidercrank_stroke",
+        "mode": "full",
+        "verdict": "PASS",
+        "claimed": "PASS",
+        "time_s": 1118.469,
+        "cost_usd": 0.12000812,
+        "compiles": 3,
+        "repair_rounds": 2,
+        "measured": {
+          "value": 50.00000000000001,
+          "ok": true,
+          "detail": "measured range of the slider's prismatic joint = 50.00 mm on joint 'slider_guide'; driver 'crank_pivot' covers 375.0 deg (target 50.0 \u00b1 1.0 mm)"
+        }
+      }
+    ],
+    "variant": [
+      {
+        "scenario": "slidercrank_variant",
+        "mode": "full",
+        "verdict": "FAIL",
+        "claimed": "FAIL",
+        "time_s": 254.398,
+        "cost_usd": 0.04370111,
+        "compiles": 4,
+        "repair_rounds": 3,
+        "measured": null
+      }
+    ]
+  },
+  "geared_carriage_replay": {
+    "prompt": {
+      "file": "geared-carriage-prompt.md",
+      "sha256": "f73d78bb6bfdf2795172234d30a77d60c3500bd53c45e347e5bd617f68cd99ca"
+    },
+    "native": {
+      "file": "geared-carriage.FCStd",
+      "sha256": "3b57c641e8ddcc4b8e2d744d7912af1e48321cda38ff793d1738dddba62cbf50",
+      "generation_commit": "97b9c45a3592b15ab5441d85ac978c35ac797f22"
+    },
+    "baseline": {
+      "file": "geared-carriage-baseline.usdz",
+      "sha256": "72f0cd6ad367a1d0e1b5551356d2864254dd94c4ed35ece9127e6ddacde90a0b",
+      "generation_commit": "f3853d313bad24ef51637af88f95de166cfdbe21"
+    },
+    "baseline_preview": [
+      [
+        0.0,
+        0.0,
+        -0.0
+      ],
+      [
+        0.005,
+        1.4451479604604689e-05,
+        -0.00012042899670493195
+      ],
+      [
+        0.01,
+        0.0001134360384871802,
+        -0.0009453003207266473
+      ],
+      [
+        0.015,
+        0.00037557786193087583,
+        -0.0031298155160908
+      ],
+      [
+        0.02,
+        0.0008732056780652586,
+        -0.007276713983877358
+      ],
+      [
+        0.025,
+        0.0016725184277915361,
+        -0.013937653564929693
+      ],
+      [
+        0.03,
+        0.0028337509347076684,
+        -0.02361459112256368
+      ],
+      [
+        0.035,
+        0.004411339575033202,
+        -0.03676116312527682
+      ],
+      [
+        0.04,
+        0.006454087947534881,
+        -0.05378406622945724
+      ],
+      [
+        0.045,
+        0.00900533254345115,
+        -0.07504443786209299
+      ],
+      [
+        0.05,
+        0.012103108416417707,
+        -0.10085923680348091
+      ],
+      [
+        0.055,
+        0.015780314852392285,
+        -0.1315026237699358
+      ],
+      [
+        0.06,
+        0.020064881039579985,
+        -0.16720734199649973
+      ],
+      [
+        0.065,
+        0.024979931738358108,
+        -0.20816609781965076
+      ],
+      [
+        0.07,
+        0.030543952951201492,
+        -0.2545329412600124
+      ],
+      [
+        0.075,
+        0.036770957592607456,
+        -0.306424646605062
+      ],
+      [
+        0.08,
+        0.04367065115902097,
+        -0.3639220929918416
+      ],
+      [
+        0.085,
+        0.0512485973987597,
+        -0.42707164498966443
+      ],
+      [
+        0.09,
+        0.05950638398193914,
+        -0.4958865331828262
+      ],
+      [
+        0.095,
+        0.06844178817039759,
+        -0.5703482347533134
+      ],
+      [
+        0.1,
+        0.0780489424876214,
+        -0.6504078540635119
+      ],
+      [
+        0.105,
+        0.08831850038866995,
+        -0.7359875032389165
+      ],
+      [
+        0.11,
+        0.09923780193010096,
+        -0.8269816827508412
+      ],
+      [
+        0.115,
+        0.1107910394398951,
+        -0.9232586619991258
+      ],
+      [
+        0.12,
+        0.12295942318738162,
+        -1.0246618598948467
+      ],
+      [
+        0.125,
+        0.13572134705316313,
+        -1.1310112254430265
+      ],
+      [
+        0.13,
+        0.1490525541990409,
+        -1.2421046183253408
+      ],
+      [
+        0.135,
+        0.16292630273793962,
+        -1.3577191894828302
+      ],
+      [
+        0.14,
+        0.17731353140383277,
+        -1.4776127616986066
+      ],
+      [
+        0.145,
+        0.19218302522166758,
+        -1.6015252101805635
+      ],
+      [
+        0.15,
+        0.20750158117729062,
+        -1.7291798431440886
+      ],
+      [
+        0.155,
+        0.22323417388737182,
+        -1.860284782394765
+      ],
+      [
+        0.16,
+        0.23934412126933052,
+        -1.9945343439110879
+      ],
+      [
+        0.165,
+        0.25579325021126015,
+        -2.131610418427168
+      ],
+      [
+        0.17,
+        0.27254206224185357,
+        -2.271183852015446
+      ],
+      [
+        0.17500000000000002,
+        0.28954989920032764,
+        -2.4129158266693973
+      ],
+      [
+        0.18,
+        0.3067751089063491,
+        -2.5564592408862428
+      ],
+      [
+        0.185,
+        0.3241752108299591,
+        -2.7014600902496593
+      ],
+      [
+        0.19,
+        0.34170706176149795,
+        -2.8475588480124836
+      ],
+      [
+        0.195,
+        0.35932702148153167,
+        -2.9943918456794307
+      ],
+      [
+        0.2,
+        0.3769911184307751,
+        -3.141592653589793
+      ],
+      [
+        0.20500000000000002,
+        0.3946552153800185,
+        -3.288793461500155
+      ],
+      [
+        0.21,
+        0.4122751751000521,
+        -3.4356264591671013
+      ],
+      [
+        0.215,
+        0.4298070260315912,
+        -3.5817252169299265
+      ],
+      [
+        0.22,
+        0.44720712795520107,
+        -3.7267260662933426
+      ],
+      [
+        0.225,
+        0.46443233766122255,
+        -3.870269480510189
+      ],
+      [
+        0.23,
+        0.4814401746196966,
+        -4.012001455164139
+      ],
+      [
+        0.23500000000000001,
+        0.49818898665029027,
+        -4.151574888752418
+      ],
+      [
+        0.24,
+        0.5146381155922197,
+        -4.288650963268498
+      ],
+      [
+        0.245,
+        0.5307480629741783,
+        -4.422900524784821
+      ],
+      [
+        0.25,
+        0.5464806556842596,
+        -4.554005464035497
+      ],
+      [
+        0.255,
+        0.5617992116398824,
+        -4.681660096999021
+      ],
+      [
+        0.26,
+        0.5766687054577175,
+        -4.80557254548098
+      ],
+      [
+        0.265,
+        0.5910559341236106,
+        -4.925466117696756
+      ],
+      [
+        0.27,
+        0.6049296826625097,
+        -5.041080688854247
+      ],
+      [
+        0.275,
+        0.618260889808387,
+        -5.15217408173656
+      ],
+      [
+        0.28,
+        0.6310228136741685,
+        -5.2585234472847375
+      ],
+      [
+        0.28500000000000003,
+        0.6431911974216553,
+        -5.359926645180461
+      ],
+      [
+        0.29,
+        0.6547444349314491,
+        -5.456203624428743
+      ],
+      [
+        0.295,
+        0.6656637364728804,
+        -5.547197803940671
+      ],
+      [
+        0.3,
+        0.6759332943739289,
+        -5.632777453116074
+      ],
+      [
+        0.305,
+        0.6855404486911523,
+        -5.71283707242627
+      ],
+      [
+        0.31,
+        0.6944758528796111,
+        -5.78729877399676
+      ],
+      [
+        0.315,
+        0.7027336394627903,
+        -5.85611366218992
+      ],
+      [
+        0.32,
+        0.7103115857025295,
+        -5.9192632141877475
+      ],
+      [
+        0.325,
+        0.7172112792689427,
+        -5.9767606605745245
+      ],
+      [
+        0.33,
+        0.7234382839103484,
+        -6.02865236591957
+      ],
+      [
+        0.335,
+        0.7290023051231924,
+        -6.075019209359938
+      ],
+      [
+        0.34,
+        0.7339173558219698,
+        -6.115977965183082
+      ],
+      [
+        0.34500000000000003,
+        0.7382019220091582,
+        -6.151682683409653
+      ],
+      [
+        0.35000000000000003,
+        0.7418791284451325,
+        -6.182326070376106
+      ],
+      [
+        0.355,
+        0.7449769043180989,
+        -6.208140869317491
+      ],
+      [
+        0.36,
+        0.7475281489140158,
+        -6.229401240950132
+      ],
+      [
+        0.365,
+        0.7495708972865172,
+        -6.24642414405431
+      ],
+      [
+        0.37,
+        0.7511484859268431,
+        -6.259570716057026
+      ],
+      [
+        0.375,
+        0.7523097184337586,
+        -6.269247653614657
+      ],
+      [
+        0.38,
+        0.7531090311834849,
+        -6.275908593195708
+      ],
+      [
+        0.385,
+        0.7536066589996195,
+        -6.2800554916634965
+      ],
+      [
+        0.39,
+        0.7538688008230625,
+        -6.2822400068588555
+      ],
+      [
+        0.395,
+        0.7539677853819462,
+        -6.283064878182885
+      ],
+      [
+        0.4,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.405,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.41000000000000003,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.41500000000000004,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.42,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.425,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.43,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.435,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.44,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.445,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.45,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.455,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.46,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.465,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.47000000000000003,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.47500000000000003,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.48,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.485,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.49,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.495,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.5,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.505,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.51,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.515,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.52,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.525,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.53,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.535,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.54,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.545,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.55,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.555,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.56,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.5650000000000001,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.5700000000000001,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.5750000000000001,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.58,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.585,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.59,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.595,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.6,
+        0.7539822368615503,
+        -6.283185307179586
+      ],
+      [
+        0.605,
+        0.7539677853819458,
+        -6.2830648781828815
+      ],
+      [
+        0.61,
+        0.7538688008230632,
+        -6.28224000685886
+      ],
+      [
+        0.615,
+        0.7536066589996193,
+        -6.280055491663496
+      ],
+      [
+        0.62,
+        0.7531090311834849,
+        -6.275908593195709
+      ],
+      [
+        0.625,
+        0.7523097184337586,
+        -6.269247653614657
+      ],
+      [
+        0.63,
+        0.7511484859268427,
+        -6.259570716057023
+      ],
+      [
+        0.635,
+        0.7495708972865169,
+        -6.246424144054309
+      ],
+      [
+        0.64,
+        0.7475281489140153,
+        -6.2294012409501285
+      ],
+      [
+        0.645,
+        0.7449769043180992,
+        -6.208140869317493
+      ],
+      [
+        0.65,
+        0.7418791284451325,
+        -6.182326070376106
+      ],
+      [
+        0.655,
+        0.738201922009158,
+        -6.151682683409651
+      ],
+      [
+        0.66,
+        0.7339173558219703,
+        -6.115977965183086
+      ],
+      [
+        0.665,
+        0.729002305123192,
+        -6.075019209359935
+      ],
+      [
+        0.67,
+        0.7234382839103488,
+        -6.028652365919574
+      ],
+      [
+        0.675,
+        0.7172112792689427,
+        -5.976760660574524
+      ],
+      [
+        0.68,
+        0.7103115857025293,
+        -5.919263214187744
+      ],
+      [
+        0.685,
+        0.7027336394627903,
+        -5.85611366218992
+      ],
+      [
+        0.6900000000000001,
+        0.6944758528796109,
+        -5.787298773996759
+      ],
+      [
+        0.6950000000000001,
+        0.6855404486911525,
+        -5.712837072426272
+      ],
+      [
+        0.7000000000000001,
+        0.6759332943739287,
+        -5.632777453116073
+      ],
+      [
+        0.705,
+        0.6656637364728804,
+        -5.54719780394067
+      ],
+      [
+        0.71,
+        0.6547444349314493,
+        -5.456203624428745
+      ],
+      [
+        0.715,
+        0.6431911974216551,
+        -5.35992664518046
+      ],
+      [
+        0.72,
+        0.6310228136741687,
+        -5.258523447284739
+      ],
+      [
+        0.725,
+        0.618260889808387,
+        -5.15217408173656
+      ],
+      [
+        0.73,
+        0.6049296826625095,
+        -5.041080688854246
+      ],
+      [
+        0.735,
+        0.5910559341236106,
+        -4.925466117696756
+      ],
+      [
+        0.74,
+        0.5766687054577175,
+        -4.80557254548098
+      ],
+      [
+        0.745,
+        0.5617992116398827,
+        -4.681660096999022
+      ],
+      [
+        0.75,
+        0.5464806556842596,
+        -4.554005464035497
+      ],
+      [
+        0.755,
+        0.5307480629741783,
+        -4.42290052478482
+      ],
+      [
+        0.76,
+        0.5146381155922195,
+        -4.2886509632684975
+      ],
+      [
+        0.765,
+        0.49818898665029004,
+        -4.1515748887524175
+      ],
+      [
+        0.77,
+        0.4814401746196966,
+        -4.012001455164139
+      ],
+      [
+        0.775,
+        0.46443233766122244,
+        -3.870269480510187
+      ],
+      [
+        0.78,
+        0.44720712795520107,
+        -3.726726066293342
+      ],
+      [
+        0.785,
+        0.429807026031591,
+        -3.5817252169299256
+      ],
+      [
+        0.79,
+        0.412275175100052,
+        -3.4356264591671
+      ],
+      [
+        0.795,
+        0.3946552153800184,
+        -3.2887934615001537
+      ],
+      [
+        0.8,
+        0.376991118430775,
+        -3.141592653589792
+      ],
+      [
+        0.805,
+        0.35932702148153145,
+        -2.9943918456794285
+      ],
+      [
+        0.81,
+        0.34170706176149795,
+        -2.8475588480124836
+      ],
+      [
+        0.8150000000000001,
+        0.32417521082995876,
+        -2.701460090249657
+      ],
+      [
+        0.8200000000000001,
+        0.3067751089063489,
+        -2.5564592408862414
+      ],
+      [
+        0.8250000000000001,
+        0.2895498992003274,
+        -2.4129158266693946
+      ],
+      [
+        0.8300000000000001,
+        0.27254206224185334,
+        -2.271183852015445
+      ],
+      [
+        0.835,
+        0.25579325021126026,
+        -2.131610418427169
+      ],
+      [
+        0.84,
+        0.23934412126933063,
+        -1.9945343439110883
+      ],
+      [
+        0.845,
+        0.22323417388737182,
+        -1.8602847823947655
+      ],
+      [
+        0.85,
+        0.20750158117729073,
+        -1.729179843144089
+      ],
+      [
+        0.855,
+        0.1921830252216678,
+        -1.6015252101805648
+      ],
+      [
+        0.86,
+        0.1773135314038327,
+        -1.4776127616986057
+      ],
+      [
+        0.865,
+        0.16292630273793968,
+        -1.3577191894828304
+      ],
+      [
+        0.87,
+        0.14905255419904068,
+        -1.242104618325339
+      ],
+      [
+        0.875,
+        0.13572134705316313,
+        -1.1310112254430265
+      ],
+      [
+        0.88,
+        0.12295942318738179,
+        -1.0246618598948483
+      ],
+      [
+        0.885,
+        0.11079103943989504,
+        -0.9232586619991253
+      ],
+      [
+        0.89,
+        0.09923780193010107,
+        -0.826981682750842
+      ],
+      [
+        0.895,
+        0.08831850038866979,
+        -0.7359875032389148
+      ],
+      [
+        0.9,
+        0.07804894248762134,
+        -0.6504078540635112
+      ],
+      [
+        0.905,
+        0.06844178817039775,
+        -0.5703482347533148
+      ],
+      [
+        0.91,
+        0.059506383981939026,
+        -0.4958865331828252
+      ],
+      [
+        0.915,
+        0.05124859739875981,
+        -0.42707164498966493
+      ],
+      [
+        0.92,
+        0.043670651159020524,
+        -0.363922092991838
+      ],
+      [
+        0.925,
+        0.036770957592607345,
+        -0.30642464660506147
+      ],
+      [
+        0.93,
+        0.030543952951201603,
+        -0.2545329412600133
+      ],
+      [
+        0.935,
+        0.02497993173835794,
+        -0.20816609781964937
+      ],
+      [
+        0.9400000000000001,
+        0.020064881039579874,
+        -0.16720734199649875
+      ],
+      [
+        0.9450000000000001,
+        0.01578031485239212,
+        -0.13150262376993443
+      ],
+      [
+        0.9500000000000001,
+        0.01210310841641754,
+        -0.10085923680347951
+      ],
+      [
+        0.9550000000000001,
+        0.00900533254345176,
+        -0.07504443786209802
+      ],
+      [
+        0.96,
+        0.006454087947534437,
+        -0.05378406622945384
+      ],
+      [
+        0.965,
+        0.004411339575033146,
+        -0.03676116312527624
+      ],
+      [
+        0.97,
+        0.0028337509347072243,
+        -0.02361459112256001
+      ],
+      [
+        0.975,
+        0.0016725184277915361,
+        -0.013937653564929693
+      ],
+      [
+        0.98,
+        0.0008732056780653696,
+        -0.007276713983878118
+      ],
+      [
+        0.985,
+        0.0003755778619308203,
+        -0.0031298155160901066
+      ],
+      [
+        0.99,
+        0.0001134360384876798,
+        -0.0009453003207305788
+      ],
+      [
+        0.995,
+        1.44514796041606e-05,
+        -0.00012042899670127066
+      ],
+      [
+        1.0,
+        0.0,
+        -0.0
+      ]
+    ],
+    "native_measurement": {
+      "position_max_error_m": 0.0006521016271062857,
+      "angular_max_error_deg": 0.311355591977227
+    }
+  }
+}
