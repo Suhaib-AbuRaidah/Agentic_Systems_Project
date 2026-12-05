@@ -7,7 +7,7 @@ It selects FCStd when an assembly registers an advanced mate.
 Explicit `usdz` rejects advanced mates. Explicit `fcstd` also works for conventional assemblies.
 
 ```sh
-uv run articraft generate --artifact-format fcstd "a four-bar linkage"
+uv run mechforge generate --artifact-format fcstd "a four-bar linkage"
 ```
 
 ```python

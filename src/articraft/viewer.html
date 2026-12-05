@@ -83,6 +83,9 @@
     import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
     import { USDLoader } from "three/addons/loaders/USDLoader.js";
     import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+    import { Line2 } from "three/addons/lines/Line2.js";
+    import { LineGeometry } from "three/addons/lines/LineGeometry.js";
+    import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 
     const state={data:null,version:null,root:null,parts:new Map(),joints:new Map(),palette:[],selected:null,partColors:false,previewMotion:false,previewStartedAt:0,simulation:null,playingSimulation:false,simulationStartedAt:0,trajectoryGroup:null,tcpMarker:null,showTrajectory:true,endEffectorTrajectory:null,playingTrajectory:false,trajectoryStartedAt:0,poseToken:0,solving:false,pendingPose:null};
     const preview={minimumCycle:2.6,linearSpeed:.08,angularSpeed:Math.PI/4,continuousSpeed:Math.PI/5};
@@ -169,9 +172,13 @@
         if(!base)throw new Error(`Missing trajectory base ${data.base_body}`);
         const group=new THREE.Group();group.name="end_effector_trajectory";
         const addPath=(positions,color,dashed)=>{
-          const geometry=new THREE.BufferGeometry().setFromPoints(positions.map(point=>new THREE.Vector3(...point)));
-          const material=dashed?new THREE.LineDashedMaterial({color,dashSize:.008,gapSize:.005,depthTest:false}):new THREE.LineBasicMaterial({color,depthTest:false});
-          const line=new THREE.Line(geometry,material);line.computeLineDistances();line.renderOrder=dashed?12:11;group.add(line);
+          if((positions?.length??0)<2)return;
+          const geometry=new LineGeometry().setPositions(positions.flat());
+          const material=new LineMaterial({color,linewidth:4,dashed,dashSize:.008,gapSize:.005,depthTest:false});
+          const line=new Line2(geometry,material);
+          if(dashed)line.computeLineDistances();
+          line.renderOrder=dashed?12:11;
+          group.add(line);
         };
         addPath(data.achieved_positions_m,0xdf781b,false);
         addPath(data.target_positions_m,0x007aff,true);

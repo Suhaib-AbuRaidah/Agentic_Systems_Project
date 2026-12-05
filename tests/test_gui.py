@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from typer.testing import CliRunner
 
 from articraft import api, app
 from articraft.agent import events
@@ -35,7 +34,6 @@ def _wait(check: Callable[[], bool]) -> None:
 
 @pytest.fixture
 def window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[MainWindow]:
-    pytest.importorskip("PySide6")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
 
@@ -336,10 +334,10 @@ def test_desktop_cancel_waits_for_cleanup_without_blocking(
     assert window.generate.isEnabled()
 
 
+@pytest.mark.parametrize("command", ["gui", "--gui"])
 def test_gui_cli_entry_uses_existing_settings(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
-    pytest.importorskip("PySide6")
     from articraft import gui
 
     settings = Settings()
@@ -348,8 +346,11 @@ def test_gui_cli_entry_uses_existing_settings(
     monkeypatch.setattr(
         gui, "run_gui", lambda configured, **kwargs: calls.append((configured, kwargs)) or 0
     )
-    result = CliRunner().invoke(app.cli, ["gui", "--output-dir", str(tmp_path)])
-    assert result.exit_code == 0
+    monkeypatch.setattr(sys, "argv", ["mechforge", command, "--output-dir", str(tmp_path)])
+    with pytest.raises(SystemExit) as exc:
+        app.main()
+
+    assert exc.value.code == 0
     assert calls == [(settings, {"output_dir": tmp_path})]
     assert app._app_args(["gui"]) == ["gui"]
     assert app._app_args(["a hinge"]) == ["generate", "a hinge"]

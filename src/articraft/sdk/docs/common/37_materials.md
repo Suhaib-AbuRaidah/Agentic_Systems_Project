@@ -113,7 +113,7 @@ still control contact values and appearance.
 
 ## Use physics mode
 
-Enable physics requirements with `articraft generate --physics ...`. Compilation fails if any
+Enable physics requirements with `mechforge generate --physics ...`. Compilation fails if any
 body does not have measurable mass.
 
 The error names each body that the SDK cannot measure. Add shape materials or explicit mass

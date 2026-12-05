@@ -564,15 +564,15 @@ assert.equal(requests.length, requestCount);
     subprocess.run([node, "--input-type=module", "-"], input=script, text=True, check=True)
 
 
-def test_viewer_attaches_tcp_marker_to_tool_with_full_local_frame() -> None:
+def test_viewer_loads_trajectory_paths_and_tcp_marker() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js is needed to exercise viewer JavaScript")
     page = (package_dir / "viewer.html").read_text(encoding="utf-8")
     functions = []
-    for name in ("attachTCPMarker", "setShowTrajectory"):
+    for name in ("loadEndEffectorTrajectory", "attachTCPMarker", "setShowTrajectory"):
         match = re.search(
-            rf"^    function {name}\(.*?(?=^    (?:async )?function |\Z)",
+            rf"^    (?:async )?function {name}\(.*?(?=^    (?:async )?function |\Z)",
             page,
             flags=re.MULTILINE | re.DOTALL,
         )
@@ -593,9 +593,20 @@ const THREE = {
   MeshBasicMaterial: class { constructor(values) { Object.assign(this, values); } },
   Mesh: class { constructor(geometry, material) { this.material = material; } },
 };
+class LineGeometry {
+  setPositions(positions) { this.positions = positions; return this; }
+}
+class LineMaterial {
+  constructor(options) { Object.assign(this, options); }
+}
+class Line2 {
+  constructor(geometry, material) { Object.assign(this, {geometry, material}); }
+  computeLineDistances() { this.hasLineDistances = true; }
+}
+const serial = 1;
 const tool = new Group(), base = new Group(), legend = {};
 const state = {parts: new Map([['gripper', {node: tool}], ['base', {node: base}]]),
-  showTrajectory: true, trajectoryGroup: {visible: true}};
+  showTrajectory: true, trajectoryGroup: null};
 const document = {querySelector: selector => legend};
 function materials(object) { return [object.material]; }
 function jointFrame(frame) { return frame; }
@@ -606,9 +617,19 @@ function syncOptions() {}
         + """
 const tcp = {body: 'gripper', xyz_m: [0, .065, .0065], rpy_rad: [0, 0, Math.PI / 2],
   description: 'Between finger tips', axes: {x: 'Along fingers', y: 'Across jaws', z: 'Palm normal'}};
-attachTCPMarker(tcp);
+const data = {base_body: 'base', tcp,
+  achieved_positions_m: [[0, 0, 0], [1, .01, 0]], target_positions_m: [[0, 0, 0], [1, 0, 0]]};
+const fetch = async () => ({ok: true, json: async () => data});
+await loadEndEffectorTrajectory({end_effector_trajectory_url: '/trajectory'}, serial);
+assert.deepEqual(base.children, [state.trajectoryGroup]);
+const [achieved, target] = state.trajectoryGroup.children;
+assert.equal(achieved.material.linewidth, 4);
+assert.equal(target.material.linewidth, 4);
+assert.equal(achieved.material.dashed, false);
+assert.equal(target.material.dashed, true);
+assert.equal(target.hasLineDistances, true);
+assert.deepEqual(target.geometry.positions, data.target_positions_m.flat());
 assert.equal(state.tcpMarker.parent, tool); // follows the moving tool, not the base overlay
-assert.equal(base.children.length, 0);
 assert.deepEqual(state.tcpMarker.localFrame, {xyz: tcp.xyz_m, rpy: tcp.rpy_rad});
 assert.equal(state.tcpMarker.children.length, 2); // point and orientation axes
 assert.match(legend.title, /Between finger tips/);

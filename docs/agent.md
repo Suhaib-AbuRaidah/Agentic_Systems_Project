@@ -1,6 +1,6 @@
 # Agent design
 
-articraft has a small generation system. This is its core loop:
+MechForge follows this generation loop.
 
 ```text
 prompt -> model -> workspace -> record
@@ -25,7 +25,7 @@ The agent does these steps for each run:
 7. It saves the final status and the artifact path.
 
 The loop has a turn limit. It also stops after three empty model responses. Success requires
-a current compile and an exported USDZ or FCStd file.
+a current compile and an exported USDZ, URDF, or FCStd file.
 
 ## Prompts and tools
 

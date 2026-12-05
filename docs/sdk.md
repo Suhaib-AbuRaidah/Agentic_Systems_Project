@@ -1,6 +1,6 @@
-# Articraft SDK
+# MechForge SDK
 
-Use the Articraft SDK to build articulated 3D objects in Python. You can combine build123d
+Use the MechForge SDK to build articulated 3D objects in Python. You can combine build123d
 solids with procedural triangle meshes.
 
 Import the public object API from `articraft.sdk`. Import mesh operations from
