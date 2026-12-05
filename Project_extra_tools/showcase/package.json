@@ -1,0 +1,7 @@
+{
+  "name": "mechforge-showcase",
+  "private": true,
+  "dependencies": {
+    "three": "0.185.1"
+  }
+}
