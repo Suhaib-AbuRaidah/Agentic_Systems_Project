@@ -1,0 +1,6 @@
+# Downloaded Three.js dependencies.
+/node_modules/
+
+# Rendered video, cached poses, meshes, and temporary browser profiles.
+/output/
+*.mp4

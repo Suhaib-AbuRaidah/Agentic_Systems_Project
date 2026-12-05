@@ -1,0 +1,64 @@
+{
+  "duration": 15,
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "sample_hz": 120,
+  "textures": true,
+  "mechanisms": [
+    {
+      "id": "transfer",
+      "label": "Oscillating transfer arm",
+      "run": "runs/20261204-020005-build-an-industrial-oscillating-transfer-arm-for",
+      "position": [1.64, 0.85, 0],
+      "heading": -12,
+      "speed": 1.0666666666666667
+    },
+    {
+      "id": "feed",
+      "label": "Cam-driven feed and clamp",
+      "run": "runs/20261204-012714-this-mechanism-feels-like-stuck-at-some-points-o",
+      "position": [-2.1, 0.61, 0],
+      "heading": 13,
+      "sample_hz": 20,
+      "speed": 0.8
+    },
+    {
+      "id": "robot",
+      "label": "Six-axis industrial robot",
+      "run": "runs/20261203-232520-design-a-realistic-six-axis-industrial-robotic-a",
+      "position": [0.47, 2.7, 0],
+      "heading": 8,
+      "speed": 1.0666666666666667
+    },
+    {
+      "id": "slide",
+      "label": "Geared reciprocating carriage",
+      "run": "runs/20261203-225205-uv-run-articraft-generate-artifact-format-fcstd",
+      "position": [1.25, -1.19, 0],
+      "heading": -13,
+      "speed": 0.4
+    },
+    {
+      "id": "seal",
+      "label": "Gear-driven sealing head",
+      "run": "runs/20261203-180051-gear-driven-packaging-sealing-head-build-a-plana",
+      "position": [-0.94, -1.1, 0],
+      "heading": 0,
+      "speed": 1.0666666666666667
+    }
+  ],
+  "camera": {
+    "fov": 38,
+    "wide_hold": 0.55,
+    "shots": [
+      { "target": "all", "azimuth": -94, "elevation": 41, "distance": 0.69, "offset": [0, 0, -0.72] },
+      { "target": "feed", "azimuth": -111, "elevation": 35, "distance": 1.04 },
+      { "target": "seal", "azimuth": -104, "elevation": 32, "distance": 1.28 },
+      { "target": "slide", "azimuth": -76, "elevation": 32, "distance": 1.14 },
+      { "target": "transfer", "azimuth": -63, "elevation": 35, "distance": 1.1 },
+      { "target": "robot", "azimuth": -61, "elevation": 31, "distance": 1.03 },
+      { "target": "all", "azimuth": -76, "elevation": 43, "distance": 0.75, "offset": [0, 0, -0.73] }
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="322" height="61" viewBox="0 0 322 61">
+  <title>MechForge</title>
+  <g fill="none" stroke="#d05a19" stroke-linejoin="round" stroke-width="3">
+    <path d="M20 9h9l2 6 5 2 6-2 6 6-2 6 2 5 6 2v9l-6 2-2 5 2 6-6 6-6-2-5 2-2 6h-9l-2-6-5-2-6 2-6-6 2-6-2-5-6-2v-9l6-2 2-5-2-6 6-6 6 2 5-2z" transform="translate(8 3) scale(.7)"/>
+    <path d="m19 34 7-11 8 7" stroke-linecap="round"/>
+    <circle cx="19" cy="34" r="2.7"/>
+    <circle cx="26" cy="23" r="2.7"/>
+    <circle cx="34" cy="30" r="2.7"/>
+  </g>
+  <text x="55" y="44" fill="#d05a19" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="42" font-weight="750" letter-spacing="-1.7">MechForge</text>
+</svg>
