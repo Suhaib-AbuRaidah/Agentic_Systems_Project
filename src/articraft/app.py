@@ -17,7 +17,11 @@ from articraft.settings import DEFAULT_OUTPUT_DIR, Settings, get_settings
 from articraft.tui import print_settings_error, replay_run, run_live
 from articraft.viewer import load_viewer_run, serve_viewer
 
-cli = typer.Typer(help="Generate articulated objects with articraft.", add_completion=False)
+cli = typer.Typer(
+    help="Generate articulated mechanisms with MechForge.",
+    epilog="Run 'mechforge --gui' to open the desktop app.",
+    add_completion=False,
+)
 COMMANDS = {"generate", "gui", "replay", "view", "simulate", "texture"}
 
 
@@ -106,16 +110,8 @@ def generate(
 def gui(
     output_dir: Path | None = typer.Option(None, "--output-dir", help="Run output directory."),
 ) -> None:
-    """Open the Articraft desktop application."""
-    try:
-        from articraft.gui import run_gui
-    except ModuleNotFoundError as exc:
-        if exc.name != "PySide6":
-            raise
-        typer.echo(
-            "Run uv run --extra gui articraft gui to install and open the desktop app.", err=True
-        )
-        raise typer.Exit(1) from None
+    """Open the MechForge desktop application."""
+    from articraft.gui import run_gui
 
     try:
         raise typer.Exit(run_gui(get_settings(), output_dir=output_dir))
@@ -246,7 +242,7 @@ def texture(
         )
         for error in outcome.errors:
             typer.echo(f"note: {error}", err=True)
-        typer.echo(f"view it:  uv run articraft view {run}")
+        typer.echo(f"view it:  uv run mechforge view {run}")
     else:
         detail = outcome.error or "; ".join(outcome.errors) or "no textures were requested"
         typer.echo(f"could not apply texture maps to {run_dir}: {detail}", err=True)
@@ -411,10 +407,12 @@ def _print_result(result: dict[str, object]) -> None:
 
 
 def main() -> None:
-    cli(args=_app_args(sys.argv[1:]), prog_name="articraft")
+    cli(args=_app_args(sys.argv[1:]), prog_name="mechforge")
 
 
 def _app_args(argv: list[str]) -> list[str]:
+    if argv[:1] == ["--gui"]:
+        return ["gui", *argv[1:]]
     if not argv or argv[0] in COMMANDS or argv[0] in {"--help", "-h"}:
         return argv
     return ["generate", *argv]

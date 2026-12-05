@@ -1,6 +1,6 @@
 # Simulate a run
 
-Use simulation to check how a generated object moves under gravity. Simulation requires the
+Use simulation to check how a generated USDZ object moves under gravity. Simulation requires the
 optional MuJoCo dependency.
 
 ## Install the simulator
@@ -16,7 +16,7 @@ uv sync --group sim
 The default scenario releases the object above a floor. It then simulates three seconds:
 
 ```shell
-uv run articraft simulate runs/<run-id>
+uv run mechforge simulate runs/YOUR_RUN_ID
 ```
 
 The command reports these values:
@@ -38,7 +38,7 @@ floor failures. Do not use the body origin height alone.
 Use the `tilt` scenario to raise the floor until the object slides:
 
 ```shell
-uv run articraft simulate runs/<run-id> --scenario tilt --seconds 8
+uv run mechforge simulate runs/YOUR_RUN_ID --scenario tilt --seconds 8
 ```
 
 The report includes the slip angle and a comparison with the authored friction value.
@@ -48,7 +48,7 @@ The report includes the slip angle and a comparison with the authored friction v
 Use the `release` scenario to start each joint at the middle of its range:
 
 ```shell
-uv run articraft simulate runs/<run-id> --scenario release
+uv run mechforge simulate runs/YOUR_RUN_ID --scenario release
 ```
 
 The report includes the highest joint speed during the test.
@@ -58,7 +58,7 @@ The report includes the highest joint speed during the test.
 Simulation writes a trajectory record under `result/simulation/`. Open the run to play it:
 
 ```shell
-uv run articraft view runs/<run-id>
+uv run mechforge view runs/YOUR_RUN_ID
 ```
 
 Select **Play simulation** in the viewer.
@@ -68,5 +68,5 @@ Select **Play simulation** in the viewer.
 A passing run checks geometry, mass, joint behavior, and sliding friction. It does not check
 restitution or separate static friction.
 
-MuJoCo uses one sliding friction value and has no restitution parameter. Articraft still
+MuJoCo uses one sliding friction value and has no restitution parameter. MechForge still
 exports those authored values for other engines.

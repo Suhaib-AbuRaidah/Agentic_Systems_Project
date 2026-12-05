@@ -32,6 +32,8 @@ dependencies = [
     "pillow>=12.0",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.14.2",
+    "PySide6-Essentials==6.8.3; python_version < '3.14'",
+    "PySide6-Essentials>=6.10,<7; python_version >= '3.14'",
     "python-fcl>=0.7.0.11",
     "rich>=13.0.0",
     # Rotation.as_quat(scalar_first=) arrived in 1.14.
@@ -49,9 +51,6 @@ dependencies = [
 Repository = "https://github.com/mattzh72/articraft"
 Issues = "https://github.com/mattzh72/articraft/issues"
 
-[project.optional-dependencies]
-gui = ["PySide6-Essentials==6.8.3"]
-
 [dependency-groups]
 sim = [
     # MjSpec, which the translator builds models with, is stable since 3.3.
@@ -65,7 +64,7 @@ dev = [
 ]
 
 [project.scripts]
-articraft = "articraft.app:main"
+mechforge = "articraft.app:main"
 
 [tool.uv]
 required-version = ">=0.9.0"

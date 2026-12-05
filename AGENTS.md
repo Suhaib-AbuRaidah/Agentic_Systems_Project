@@ -55,7 +55,7 @@ Use `OPENAI_API_KEY` in `.env` when testing the OpenAI model adapter.
 The CLI entry point is:
 
 ```bash
-uv run articraft
+uv run mechforge
 ```
 
 The compile worker entry point is:

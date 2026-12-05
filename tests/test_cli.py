@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -673,6 +674,19 @@ def test_main_args_accept_bare_prompt() -> None:
         "gpt-test",
         "articulated lamp",
     ]
+
+
+def test_main_uses_mechforge_in_help(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(sys, "argv", ["mechforge", "--help"])
+
+    with pytest.raises(SystemExit) as exc:
+        app.main()
+
+    assert exc.value.code == 0
+    output = capsys.readouterr().out
+    assert "mechforge" in output
+    assert "Generate articulated mechanisms with MechForge." in output
+    assert "mechforge --gui" in output
 
 
 def test_main_args_keep_commands_and_help() -> None:

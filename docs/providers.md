@@ -1,6 +1,6 @@
 # Model providers
 
-Articraft supports OpenAI, Anthropic, Gemini, OpenRouter, and direct DeepSeek. OpenAI is the default.
+MechForge supports OpenAI, Anthropic, Gemini, OpenRouter, and direct DeepSeek. OpenAI is the default.
 
 ## Configure a provider
 
@@ -19,7 +19,7 @@ You can put the key in `.env` or set it for one command. Do not commit API keys.
 Select a provider with `--provider`:
 
 ```shell
-ANTHROPIC_API_KEY=your_key_here uv run articraft \
+ANTHROPIC_API_KEY=your_key_here uv run mechforge \
   --provider anthropic "a folding chair"
 ```
 
@@ -29,10 +29,10 @@ OpenAI defaults to GPT-6 Astra with `high` reasoning effort. Select GPT-6 Sol
 with `--model gpt-6-sol` or `ARTICRAFT_MODEL=gpt-6-sol`:
 
 ```shell
-uv run articraft --model gpt-6-sol "a folding chair"
+uv run mechforge --model gpt-6-sol "a folding chair"
 ```
 
-Both models use the Responses API over WebSockets. Articraft keeps a 272,000-token
+Both models use the Responses API over WebSockets. MechForge keeps a 272,000-token
 working context budget and a 128,000-token output limit. Astra supports `low`,
 `medium`, `high`, `xhigh`, and `max` reasoning effort. GPT-6 Sol also supports `none`.
 See OpenAI's [Astra model documentation](https://developers.openai.com/api/docs/models/gpt-6-astra)
@@ -46,10 +46,10 @@ Select Claude Opus 5.5 with `--provider anthropic --model claude-opus-5-5`, or
 set `ARTICRAFT_PROVIDER=anthropic` and `ARTICRAFT_ANTHROPIC_MODEL=claude-opus-5-5`:
 
 ```shell
-uv run articraft --provider anthropic --model claude-opus-5-5 "a folding chair"
+uv run mechforge --provider anthropic --model claude-opus-5-5 "a folding chair"
 ```
 
-Opus 5.5 uses adaptive thinking by default. Articraft preserves its thinking blocks
+Opus 5.5 uses adaptive thinking by default. MechForge preserves its thinking blocks
 between tool calls and uses a 272,000-token working context budget with a
 128,000-token output limit. Cost estimates include its model-specific cache-read
 rate and both five-minute and one-hour cache writes. See Anthropic's
@@ -58,11 +58,11 @@ rate and both five-minute and one-hour cache writes. See Anthropic's
 Use `--model` to replace the default model:
 
 ```shell
-GEMINI_API_KEY=your_key_here uv run articraft \
+GEMINI_API_KEY=your_key_here uv run mechforge \
   --provider gemini --model gemini-3.6-flash "a folding chair"
 ```
 
-Articraft passes a custom model name to the selected provider. The provider returns an
+MechForge passes a custom model name to the selected provider. The provider returns an
 error if it does not accept the name.
 
 ## Live model cost
@@ -85,14 +85,14 @@ OpenRouter accepts text prompts only. Do not pass `--image` with this provider.
 Set `OPENROUTER_HTTP_REFERER` and `OPENROUTER_APP_TITLE` if you want OpenRouter attribution.
 These values are optional.
 
-OpenRouter reports token use and request cost when its API returns them. Articraft does not
+OpenRouter reports token use and request cost when its API returns them. MechForge does not
 keep a context window catalog for OpenRouter models.
 
 Set `ARTICRAFT_OPENROUTER_CONTEXT_WINDOW_TOKENS` to the selected model's context window to
 enable conversation compaction — the number is on the model's OpenRouter page, or in
-`GET /api/v1/models` as `context_length`. Articraft replaces older turns with a compact
+`GET /api/v1/models` as `context_length`. MechForge replaces older turns with a compact
 summary when the conversation approaches that budget, and the live interface shows context
-use against it. When the value is unset, Articraft does not know the window and never
+use against it. When the value is unset, MechForge does not know the window and never
 compacts. Values between 1 and 36383 are rejected.
 
 The model's maximum output size is separate from its context window. If it is below
@@ -112,7 +112,7 @@ ARTICRAFT_DEEPSEEK_MODEL=deepseek-flash
 ```
 
 ```shell
-uv run articraft --no-tui --provider deepseek --model deepseek-flash \
+uv run mechforge --no-tui --provider deepseek --model deepseek-flash \
   --effort high "Create an articulated desk lamp with two adjustable hinges."
 ```
 

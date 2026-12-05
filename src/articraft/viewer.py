@@ -89,7 +89,7 @@ def load_viewer_run(run_dir: Path | str) -> ViewerRun:
 
 
 def _read_trajectory(run_dir: Path, usdz: Path) -> dict[str, object]:
-    """The recorded simulation for this USDZ, if `articraft simulate` has run."""
+    """The recorded simulation for this USDZ, if `mechforge simulate` has run."""
 
     record = run_dir / "result" / "simulation" / f"{usdz.stem}.trajectory.json"
     if not record.is_file():
